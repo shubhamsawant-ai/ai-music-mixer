@@ -23,9 +23,6 @@ AGGRESSIVE_CUES: Set[str] = {
 
 LANGUAGE_ALIASES: Dict[str, Tuple[str, str, str]] = {
     "sa": ("sa", "Sanskrit", "Write authentic Sanskrit mantras/shlokas/chants with clear syllabic rhythm; do NOT write English sentences."),
-    "sanskrit": ("sa", "Sanskrit", "Write authentic Sanskrit mantras/shlokas/chants with clear syllabic rhythm; do NOT write English sentences."),
-    "sankirt": ("sa", "Sanskrit", "Write authentic Sanskrit mantras/shlokas/chants with clear syllabic rhythm; do NOT write English sentences."),
-    "sanskirt": ("sa", "Sanskrit", "Write authentic Sanskrit mantras/shlokas/chants with clear syllabic rhythm; do NOT write English sentences."),
     "hi": ("hi", "Hindi", "Write lyrics in Hindi matching the mood and beat."),
     "hinglish": ("hinglish", "Hinglish (Hindi + English)", "Write lyrics naturally blended in Hinglish matching the groove."),
     "pa": ("pa", "Punjabi", "Write lyrics in Punjabi matching the rhythm and hook energy."),
