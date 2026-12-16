@@ -82,7 +82,7 @@ def _load_dotenv_if_present(dotenv_path: Path = Path(".env")) -> None:
             os.environ[key] = val
 
 
-def probe_ollama_models(base_url: str = "[http://127.0.0.1:11434](http://127.0.0.1:11434)", timeout: float = 1.0) -> Tuple[bool, List[str]]:
+def probe_ollama_models(base_url: str = "http://127.0.0.1:11434", timeout: float = 1.0) -> Tuple[bool, List[str]]:
     """Returns (is_reachable, installed_model_names) from local Ollama /api/tags."""
     try:
         req = urllib.request.Request(f"{base_url.rstrip('/')}/api/tags", method="GET")
@@ -103,7 +103,7 @@ def _pick_best_ollama_model(installed: List[str]) -> str:
     return installed[0]
 
 
-def unload_ollama_model(model: str, base_url: str = "[http://127.0.0.1:11434](http://127.0.0.1:11434)", timeout: float = 2.0) -> None:
+def unload_ollama_model(model: str, base_url: str = "http://127.0.0.1:11434", timeout: float = 2.0) -> None:
     """Requests immediate VRAM/unified-memory release (keep_alive=0) before ACE-Step renders."""
     if not model:
         return
@@ -123,7 +123,7 @@ def unload_ollama_model(model: str, base_url: str = "[http://127.0.0.1:11434](ht
 
 def build_ollama_callable(
     model: str = "llama3.1:8b",
-    base_url: str = "[http://127.0.0.1:11434](http://127.0.0.1:11434)",
+    base_url: str = "http://127.0.0.1:11434",
     timeout_sec: int = 120,
     keep_alive: str = "2m",
 ) -> LLMJudgeFn:
@@ -171,7 +171,7 @@ def build_ollama_callable(
 def build_gemini_callable(
     api_key: Optional[str] = None,
     model: str = "gemini-4-hydrogen",
-    ollama_fallback_url: Optional[str] = "[http://127.0.0.1:11434](http://127.0.0.1:11434)",
+    ollama_fallback_url: Optional[str] = "http://127.0.0.1:11434",
 ) -> LLMJudgeFn:
     """
     Calls Gemini via google-genai SDK with strict JSON response MIME type.
@@ -246,7 +246,7 @@ def resolve_default_llm_with_info() -> Tuple[Optional[LLMJudgeFn], Dict[str, str
     _load_dotenv_if_present()
 
     provider = os.getenv("STUDIO_LLM_PROVIDER", "").strip().lower()
-    ollama_url = os.getenv("STUDIO_OLLAMA_URL", "[http://127.0.0.1:11434](http://127.0.0.1:11434)")
+    ollama_url = os.getenv("STUDIO_OLLAMA_URL", "http://127.0.0.1:11434")
     gemini_model = os.getenv("STUDIO_GEMINI_MODEL", "gemini-4-hydrogen")
 
     if provider == "none":
@@ -293,7 +293,7 @@ class RuntimeLLMRouter:
     ) -> None:
         self._lock = threading.Lock()
         self.settings_path = Path(settings_path)
-        self._ollama_url = os.getenv("STUDIO_OLLAMA_URL", "[http://127.0.0.1:11434](http://127.0.0.1:11434)")
+        self._ollama_url = os.getenv("STUDIO_OLLAMA_URL", "http://127.0.0.1:11434")
         self._provider = "none"
         self._model = ""
         self._callable: Optional[LLMJudgeFn] = None
@@ -379,7 +379,7 @@ class RuntimeLLMRouter:
             raise ValueError(f"Unsupported provider '{provider}'. Use 'ollama', 'gemini', or 'none'.")
 
         with self._lock:
-            target_url = (ollama_url or self._ollama_url).strip() or "[http://127.0.0.1:11434](http://127.0.0.1:11434)"
+            target_url = (ollama_url or self._ollama_url).strip() or "http://127.0.0.1:11434"
             chosen_model = model.strip()
 
             if prov == "none":

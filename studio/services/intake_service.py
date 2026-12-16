@@ -121,14 +121,27 @@ def sanitize_title_and_slug(
     return title, slug
 
 
-def fetch_youtube_oembed(url: str, timeout_sec: float = 4.0) -> Dict[str, str]:
+def _build_ssl_context():
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def fetch_youtube_oembed(url: str, timeout_sec: float = 8.0) -> Dict[str, str]:
     """Fetches public YouTube title & channel metadata without downloading media."""
     endpoint = f"https://www.youtube.com/oembed?url={urllib.parse.quote(url, safe='')}&format=json"
     req = urllib.request.Request(
         endpoint,
-        headers={"User-Agent": "MomentumFX-Studio/2.0"},
+        headers={
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept": "application/json, text/plain, */*",
+        },
     )
-    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+    ctx = _build_ssl_context()
+    with urllib.request.urlopen(req, timeout=timeout_sec, context=ctx) as resp:
         data = json.loads(resp.read().decode("utf-8"))
         return {
             "title": str(data.get("title") or "").strip(),
@@ -409,9 +422,9 @@ class IntakeService:
                     meta = fetch_youtube_oembed(yt_url)
                     yt_title = meta.get("title") or None
                     yt_author = meta.get("author") or None
-                except Exception:
+                except Exception as exc:
                     warnings.append(
-                        "Could not fetch live YouTube oEmbed metadata (offline or restricted); using concept text & style cues."
+                        f"Could not fetch live YouTube oEmbed metadata ({type(exc).__name__}: {exc}); using concept text & style cues."
                     )
             else:
                 warnings.append("YouTube link detected; metadata fetch skipped in offline/test mode.")

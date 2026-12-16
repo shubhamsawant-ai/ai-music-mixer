@@ -53,6 +53,41 @@ class FxNode(BaseModel):
     verification_notes: str = ""
 
 
+class DawBus(BaseModel):
+    id: str
+    label: str
+    kind: Literal["group", "aux_return"] = "group"
+    trim_db: float = 0.0
+    phase_invert: bool = False
+    hpf_hz: float = 80.0
+    deesser_amount: float = Field(default=0.0, ge=0.0, le=1.0)
+    deesser_freq_hz: float = Field(default=6500.0, ge=3500.0, le=11000.0)
+    eq_low_db: float = Field(default=0.0, ge=-12.0, le=12.0)
+    eq_mid_db: float = Field(default=0.0, ge=-12.0, le=12.0)
+    eq_high_db: float = Field(default=0.0, ge=-12.0, le=12.0)
+    comp_threshold_db: float = Field(default=-18.0, ge=-40.0, le=0.0)
+    comp_ratio: float = Field(default=2.5, ge=1.0, le=12.0)
+    gain_db: float = 0.0
+    pan: float = 0.0
+    muted: bool = False
+    solo: bool = False
+    bus_id: str = "bus_instrumental"
+    sends: Dict[str, float] = Field(default_factory=lambda: {"aux_reverb": -18.0, "aux_delay": -24.0})
+    sidechain_duck_from: Optional[str] = None
+    sidechain_duck_db: float = 0.0
+    fx_chain: List[FxNode] = Field(default_factory=list)
+
+
+def default_daw_buses() -> List[DawBus]:
+    return [
+        DawBus(id="bus_lead_vocal", label="Lead Vocal Bus", kind="group", gain_db=0.0),
+        DawBus(id="bus_harmony", label="Harmony & Ad-Lib Bus", kind="group", gain_db=-1.0, sidechain_duck_from="bus_lead_vocal", sidechain_duck_db=2.5),
+        DawBus(id="bus_instrumental", label="Music / Beat Bus", kind="group", gain_db=0.0, sidechain_duck_from="bus_lead_vocal", sidechain_duck_db=3.0),
+        DawBus(id="aux_reverb", label="Aux Return · Hall Reverb", kind="aux_return", gain_db=0.0),
+        DawBus(id="aux_delay", label="Aux Return · BPM Delay", kind="aux_return", gain_db=-1.5),
+    ]
+
+
 class SessionLayer(BaseModel):
     id: str
     label: str
@@ -76,6 +111,7 @@ class SessionLayer(BaseModel):
     stretch_ratio: float = 1.0
     pitch_shift_semitones: int = 0
     lyrics_snippet: str = ""
+    pulled_lines: List[str] = Field(default_factory=list)
     fx_chain: List[FxNode] = Field(default_factory=list)
 
 
@@ -90,6 +126,7 @@ class IntakeReference(BaseModel):
     yt_dlp_available: bool = False
     available_modes: List[ReferenceMode] = Field(default_factory=lambda: ["original_idea"])
     local_audio_paths: List[str] = Field(default_factory=list)
+    source_durations_sec: Dict[str, float] = Field(default_factory=dict)
     extracted_stem_paths: Dict[str, str] = Field(default_factory=dict)
     detected_bpm: Optional[float] = None
     detected_key: Optional[str] = None
@@ -101,11 +138,13 @@ class SessionSpec(BaseModel):
     title: str
     slug: str
     workflow_intent: WorkflowIntent = "original"
+    creation_mode: str = "ai_script"
     style: str = "bollywood_club_mashup"
     language: str = "en"
     master_bpm: float = 124.0
     master_key: str = "A minor"
-    target_duration_sec: int = Field(default=180, ge=30, le=420)
+    target_duration_sec: int = Field(default=180, ge=15, le=600)
+    duration_locked_to_source: bool = False
     target_lufs: float = -10.0
     voice_type: Literal["male", "female", "duet", "instrumental"] = "female"
     voice_description: str = ""
@@ -194,6 +233,7 @@ class SessionManifest(BaseModel):
     spec: SessionSpec
     sections: List[ArrangementSection] = Field(default_factory=list)
     layers: List[SessionLayer] = Field(default_factory=list)
+    buses: List[DawBus] = Field(default_factory=default_daw_buses)
     master_fx: List[FxNode] = Field(default_factory=list)
     analysis: Optional[AnalysisReport] = None
     judge: Optional[JudgeReport] = None
@@ -220,7 +260,9 @@ class SessionCreateRequest(BaseModel):
     language: Optional[str] = None
     master_bpm: Optional[float] = None
     master_key: Optional[str] = None
-    target_duration_sec: int = Field(default=180, ge=30, le=420)
+    target_duration_sec: Optional[int] = Field(default=180, ge=15, le=600)
+    creation_mode: Optional[str] = None
+    pulled_lyric_lines: Dict[str, List[str]] = Field(default_factory=dict)
     target_lufs: Optional[float] = None
     voice_type: Optional[Literal["male", "female", "duet", "instrumental"]] = None
     voice_description: Optional[str] = None
@@ -250,6 +292,7 @@ class SessionPatchRequest(BaseModel):
     spec_updates: Dict[str, Any] = Field(default_factory=dict)
     section_patches: List[SectionPatchItem] = Field(default_factory=list)
     layers: Optional[List[SessionLayer]] = None
+    buses: Optional[List[DawBus]] = None
     trigger: str = "manual_edit"
 
 
