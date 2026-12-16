@@ -33,3 +33,4 @@ pyrubberband
 torch
 typing_extensions
 google-genai>=1.0.0
+audioread>=3.0.0

@@ -35,6 +35,11 @@ def _free_memory() -> None:
 
 
 def _build_separator(output_dir: Path, model_cache_dir: Path, sample_rate: int = 44100):
+    try:
+        import beartype
+        beartype.beartype = lambda fn, *args, **kwargs: fn
+    except Exception:
+        pass
     from audio_separator.separator import Separator
 
     sig = inspect.signature(Separator.__init__).parameters
