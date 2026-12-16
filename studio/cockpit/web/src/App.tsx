@@ -13,6 +13,7 @@ import { extractAceOnline, extractLlmInfo } from "./utils/statusNormalizer";
 import type {
   ArrangementSection,
   CockpitPageId,
+  DawBus,
   DirtyStatus,
   FxCatalog,
   PreviewClipResult,
@@ -276,11 +277,7 @@ export function App() {
     if (!activeSession) return;
     setBusy(true);
     try {
-      const nextLayers = activeSession.layers.map((l) => (l.id === layerId ? { ...l, ...patch } : l));
-      const updated = await sessionV2Api.patchSession(activeSession.session_id, {
-        layers: nextLayers,
-        trigger: `layer_mix:${layerId}`,
-      });
+      const updated = await sessionV2Api.updateDawChannel(activeSession.session_id, layerId, patch);
       await syncSessionIntoState(updated);
       notify(`Updated layer '${layerId}' and synced session.`);
     } catch (err) {

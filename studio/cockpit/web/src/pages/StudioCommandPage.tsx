@@ -6,6 +6,7 @@ import type {
   CockpitPageId,
   DirtyStatus,
   IntakePreviewResult,
+  CreationMode,
   ReferenceMode,
   SessionManifest,
 } from "../types/sessionV2";
@@ -49,6 +50,8 @@ export function StudioCommandPage({
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [selectedLocals, setSelectedLocals] = useState<string[]>([]);
   const [refMode, setRefMode] = useState<ReferenceMode>("original_idea");
+  const [creationMode, setCreationMode] = useState<CreationMode>("ai_script");
+  const [attachedLyrics, setAttachedLyrics] = useState("");
   const [style, setStyle] = useState("");
   const [language, setLanguage] = useState("");
   const [targetDuration, setTargetDuration] = useState(180);
@@ -113,7 +116,10 @@ export function StudioCommandPage({
       language: language || null,
       master_bpm: masterBpm.trim() ? Number(masterBpm) : null,
       master_key: masterKey.trim() || null,
-      target_duration_sec: targetDuration,
+      workflow_intent: useLoc && selectedLocals.length === 1 && intakeTab === "local" ? "remix" : (useLoc && selectedLocals.length >= 2 ? "mashup" : "original"),
+      creation_mode: creationMode,
+      target_duration_sec: useLoc && selectedLocals.length > 0 ? null : targetDuration,
+      lyrics_text: creationMode === "attached_lyrics" ? attachedLyrics.trim() : null,
       download_youtube_audio: useYt && downloadYtAudio,
       extract_stems: extractStems,
       skip_lyrics: skipLyrics,
@@ -356,8 +362,26 @@ export function StudioCommandPage({
                   ))}
                 </select>
               </div>
+              {intakeTab === "new_idea" && (
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Creation Mode</label>
+                  <select
+                    value={creationMode}
+                    onChange={(e) => {
+                      const cm = e.target.value as CreationMode;
+                      setCreationMode(cm);
+                      setSkipLyrics(cm === "instrumental_only");
+                    }}
+                  >
+                    <option value="ai_script">✨ AI Write Script / Lyrics + Music</option>
+                    <option value="instrumental_only">🎹 Instrumental / Music Only</option>
+                    <option value="attached_lyrics">📝 Attach My Script / Lyrics</option>
+                  </select>
+                </div>
+              )}
+
               <div className="field" style={{ marginBottom: 0 }}>
-                <label>Target Flow Duration</label>
+                <label>{intakeTab === "local" && selectedLocals.length > 0 ? "Duration (Auto-Locked / N/A)" : "Target Flow Duration"}</label>
                 <select value={targetDuration} onChange={(e) => setTargetDuration(Number(e.target.value))}>
                   <option value={120}>~2 Min (120s)</option>
                   <option value={180}>~3 Min Single Flow (180s · Default)</option>

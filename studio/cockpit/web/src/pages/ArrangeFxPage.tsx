@@ -1,10 +1,12 @@
 import { ApprovalGateCard } from "../components/shared/ApprovalGateCard";
+import { DawMixerConsole } from "../components/shared/DawMixerConsole";
 import { DirectorBar } from "../components/shared/DirectorBar";
 import { FxPillStrip } from "../components/shared/FxPillStrip";
 import { WaveformTimeline } from "../components/shared/WaveformTimeline";
 import type {
   ArrangementSection,
   CockpitPageId,
+  DawBus,
   DirtyStatus,
   FxCatalog,
   SessionLayer,
@@ -21,6 +23,7 @@ interface ArrangeFxPageProps {
   onDirectorCommand: (instruction: string, targetSectionId?: string | null) => Promise<void>;
   onUpdateSection: (patch: Partial<ArrangementSection> & { id: string }) => Promise<void>;
   onUpdateLayer: (layerId: string, patch: Partial<SessionLayer>) => Promise<void>;
+  onUpdateBus?: (busId: string, patch: Partial<DawBus>) => Promise<void>;
   onAttachFx: (payload: {
     target_id: string;
     plugin_id?: string;
@@ -52,6 +55,7 @@ export function ArrangeFxPage({
   onDirectorCommand,
   onUpdateSection,
   onUpdateLayer,
+  onUpdateBus,
   onAttachFx,
   onUpdateFx,
   onDeleteFx,
@@ -116,6 +120,8 @@ export function ArrangeFxPage({
         hasAudio={hasAudio}
         busy={busy}
       />
+
+      <DawMixerConsole layers={session.layers} buses={session.buses || []} busy={busy} onUpdateLayer={onUpdateLayer} onUpdateBus={onUpdateBus || (async () => {})} />
 
       <FxPillStrip
         title="Master Bus Verified FX Chain"

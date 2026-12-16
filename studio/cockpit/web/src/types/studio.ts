@@ -332,6 +332,7 @@ export interface VocalLibraryItem {
   duration_sec?: number | null;
   has_vocal_stem?: boolean;
   has_instrumental_stem?: boolean;
+  lyric_lines?: string[];
 }
 
 export interface VocalSourceSlot {
@@ -346,7 +347,9 @@ export interface VocalSourceSlot {
   fade_sec: number;
   detected_bpm?: number | null;
   detected_key?: string | null;
+  source_duration_sec?: number | null;
   lyrics_snippet: string;
+  pulled_lines?: string[];
 }
 
 export interface MashupPlanResult {
@@ -360,6 +363,10 @@ export interface MashupPlanResult {
   target_lufs: number;
   vocal_pocket_db: number;
   default_video_mode: string;
+  duration_applicable?: boolean;
+  calculated_duration_sec?: number;
+  calculated_duration_label?: string;
+  composed_lyrics?: string;
   warnings: string[];
   ready: boolean;
   tracks: Array<{

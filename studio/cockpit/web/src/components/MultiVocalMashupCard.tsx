@@ -90,7 +90,9 @@ export function MultiVocalMashupCard({
         fade_sec: 0.35,
         detected_bpm: item.bpm ?? null,
         detected_key: item.key ?? null,
-        lyrics_snippet: "",
+        source_duration_sec: item.duration_sec ?? null,
+        lyrics_snippet: (item.lyric_lines || []).slice(0, 2).join(" / "),
+        pulled_lines: (item.lyric_lines || []).slice(0, 2),
       },
     ]);
     notify(`Added '${item.label}' to Multi-Song Vocal Rack`);
@@ -564,7 +566,7 @@ export function MultiVocalMashupCard({
                   }}
                 >
                   <div style={{ fontWeight: 700, color: "var(--accent-2)", marginBottom: 6 }}>
-                    HARMONY &amp; TEMPO PLAN: {plan.master_bpm} BPM · {plan.master_key} · Target {plan.target_lufs} LUFS
+                    HARMONY &amp; AUTO-DURATION PLAN: {plan.master_bpm} BPM · {plan.master_key} · {plan.calculated_duration_label || "Auto-Calculated"} · Target {plan.target_lufs} LUFS
                   </div>
                   {plan.tracks.map((t) => (
                     <div key={t.index} style={{ marginBottom: 3, color: "var(--muted)" }}>

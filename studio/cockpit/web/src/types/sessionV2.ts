@@ -5,6 +5,7 @@ export type ReferenceMode =
   | "extract_stems"
   | "hybrid_vibe_and_stems";
 export type WorkflowIntent = "original" | "remix" | "mashup" | "hybrid";
+export type CreationMode = "ai_script" | "instrumental_only" | "attached_lyrics" | "attached_audio";
 export type GateStage =
   | "draft"
   | "analyzed"
@@ -39,6 +40,19 @@ export interface FxNode {
   verification_notes: string;
 }
 
+export interface DawBus {
+  id: string;
+  label: string;
+  kind: "group" | "aux_return";
+  gain_db: number;
+  pan: number;
+  muted: boolean;
+  solo: boolean;
+  sidechain_duck_from?: string | null;
+  sidechain_duck_db: number;
+  fx_chain: FxNode[];
+}
+
 export interface SessionLayer {
   id: string;
   label: string;
@@ -47,15 +61,28 @@ export interface SessionLayer {
   start_sec: number;
   end_sec?: number | null;
   target_offset_sec: number;
+  trim_db?: number;
+  phase_invert?: boolean;
+  hpf_hz?: number;
+  deesser_amount?: number;
+  deesser_freq_hz?: number;
+  eq_low_db?: number;
+  eq_mid_db?: number;
+  eq_high_db?: number;
+  comp_threshold_db?: number;
+  comp_ratio?: number;
   gain_db: number;
   pan: number;
   muted: boolean;
   solo: boolean;
+  bus_id?: string;
+  sends?: Record<string, number>;
   detected_bpm?: number | null;
   detected_key?: string | null;
   stretch_ratio: number;
   pitch_shift_semitones: number;
   lyrics_snippet: string;
+  pulled_lines?: string[];
   fx_chain: FxNode[];
 }
 
@@ -70,6 +97,7 @@ export interface IntakeReference {
   yt_dlp_available: boolean;
   available_modes: ReferenceMode[];
   local_audio_paths: string[];
+  source_durations_sec?: Record<string, number>;
   extracted_stem_paths: Record<string, string>;
   detected_bpm?: number | null;
   detected_key?: string | null;
@@ -81,17 +109,20 @@ export interface SessionSpec {
   title: string;
   slug: string;
   workflow_intent: WorkflowIntent;
+  creation_mode?: CreationMode;
   style: string;
   language: string;
   master_bpm: number;
   master_key: string;
   target_duration_sec: number;
+  duration_locked_to_source?: boolean;
   target_lufs: number;
   voice_type: "male" | "female" | "duet" | "instrumental";
   voice_description: string;
   music_prompt: string;
   emotional_arc_summary: string;
   lyrics_text: string;
+  skip_lyrics?: boolean;
   video_mode: string;
   cover_path?: string | null;
   search_query: string;
@@ -164,6 +195,7 @@ export interface SessionManifest {
   spec: SessionSpec;
   sections: ArrangementSection[];
   layers: SessionLayer[];
+  buses?: DawBus[];
   master_fx: FxNode[];
   analysis?: AnalysisReport | null;
   judge?: JudgeReport | null;

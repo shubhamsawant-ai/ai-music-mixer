@@ -7,6 +7,8 @@ import type {
   FxVerificationResult,
   IntakePreviewResult,
   PreviewClipResult,
+  CreationMode,
+  DawBus,
   ReferenceMode,
   SessionLayer,
   SessionManifest,
@@ -46,7 +48,9 @@ export interface CreateSessionPayload {
   language?: string | null;
   master_bpm?: number | null;
   master_key?: string | null;
-  target_duration_sec?: number;
+  creation_mode?: CreationMode | null;
+  target_duration_sec?: number | null;
+  pulled_lyric_lines?: Record<string, string[]>;
   target_lufs?: number | null;
   voice_type?: "male" | "female" | "duet" | "instrumental" | null;
   voice_description?: string | null;
@@ -240,6 +244,12 @@ export const sessionV2Api = {
         body: JSON.stringify({ target_id: targetId, ordered_ids: orderedIds }),
       },
     ),
+
+  updateDawChannel: (sessionId: string, layerId: string, patch: Partial<SessionLayer>) =>
+    reqJson<SessionManifest>(`/api/sessions/${encodeURIComponent(sessionId)}/daw/channel/${encodeURIComponent(layerId)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+
+  updateDawBus: (sessionId: string, busId: string, patch: Partial<DawBus>) =>
+    reqJson<SessionManifest>(`/api/sessions/${encodeURIComponent(sessionId)}/daw/bus/${encodeURIComponent(busId)}`, { method: "PATCH", body: JSON.stringify(patch) }),
 
   previewPermanentDelete: (threadId: string) =>
     reqJson<{
