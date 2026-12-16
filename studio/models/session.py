@@ -13,6 +13,8 @@ ReferenceMode = Literal[
     "hybrid_vibe_and_stems",
 ]
 WorkflowIntent = Literal["original", "remix", "mashup", "hybrid"]
+
+CreationMode = Literal["ai_script", "instrumental_only", "attached_lyrics", "attached_audio"]
 GateStage = Literal[
     "draft",
     "analyzed",

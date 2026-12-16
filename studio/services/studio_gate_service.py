@@ -256,12 +256,35 @@ class StudioGateService:
             vibe_tags=intake.vibe_tags,
         )
 
-        vibe_str = ", ".join(intake.vibe_tags) if intake.vibe_tags else "warm, heartfelt, dynamic"
+        from studio.services.track_creation_service import generate_idea_aligned_prompt
+        agg_cues = {"aggressive", "heavy", "distorted", "raw", "hard", "intense", "high-energy", "phonk", "hardstyle", "techno", "tandav", "hype", "gym"}
+        idea_blob = f"{req.concept or ''} {intake.clean_concept or ''} {style_id}".lower()
+        is_aggressive = any(w in idea_blob for w in agg_cues) or any(w in intake.vibe_tags for w in agg_cues) or style_id in {"dark_brazilian_phonk", "hardstyle_vocal_anthem", "hard_techno_rave", "drift_phonk_aggressive", "hardstyle_pr", "aggressive_phonk_rave", "hard_techno_industrial", "psy_trance_tandav", "desi_hype_trap", "cyber_synth_action"}
+        if not req.style and not cues.get("style") and is_aggressive:
+            for cand_style in ("aggressive_phonk_rave", "hard_techno_industrial", "psy_trance_tandav", "desi_hype_trap", "cyber_synth_action"):
+                cand_spec = self.registry.get_style(cand_style)
+                if cand_spec:
+                    st_spec = cand_spec
+                    style_id = cand_spec.id
+                    break
+        if is_aggressive and not req.master_bpm and not intake.detected_bpm and cues.get("bpm") is None:
+            if st_spec and st_spec.default_bpm >= 124:
+                bpm = float(max(st_spec.default_bpm, 138))
+            else:
+                bpm = 144.0
         initial_prompt = (req.music_prompt or "").strip()
-        if not initial_prompt and st_spec:
-            initial_prompt = (
-                f"{st_spec.acestep_tags}, {int(round(bpm))} BPM, {key}, {vibe_str} emotional arc, "
-                f"clean stereo width, cohesive ~{duration_sec}s single-flow arrangement"
+        if not initial_prompt:
+            initial_prompt = generate_idea_aligned_prompt(
+                concept=req.concept or intake.clean_concept,
+                style_id=style_id,
+                style_label=st_spec.label if st_spec else style_id.replace("_", " ").title(),
+                acestep_tags=st_spec.acestep_tags if st_spec else style_id.replace("_", " "),
+                language_label=lg_spec.label if lg_spec else lang_code,
+                bpm=bpm,
+                key=key,
+                duration_sec=duration_sec,
+                vibe_tags=intake.vibe_tags,
+                llm_fn=self.llm_fn,
             )
 
         spec = SessionSpec(
@@ -815,6 +838,10 @@ class StudioGateService:
         if cues.get("vibe_tags") or len(text.split()) >= 3:
             clean_note = re.sub(r"\s+", " ", text).strip()
             existing = manifest.spec.music_prompt.strip()
+            if any(w in text.lower() for w in ("aggressive", "heavy", "distorted", "phonk", "hardstyle", "techno", "fast", "hard")):
+                existing = existing.replace("warm, heartfelt, dynamic", "aggressive, heavy, driving")
+                if not cues.get("bpm") and not req.instruction.lower().find("bpm") >= 0 and manifest.spec.master_bpm < 128:
+                    spec_updates["master_bpm"] = 140.0
             spec_updates["music_prompt"] = f"{existing}, {clean_note}" if existing else clean_note
 
         # Optional targeted section patch via Director Bar (e.g. "make drop 1 more emotional")

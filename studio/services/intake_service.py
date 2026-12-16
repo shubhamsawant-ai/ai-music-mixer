@@ -55,6 +55,9 @@ _STYLE_KEYWORDS: List[Tuple[str, str]] = [
     ("meditation", "bhakti_ambient_chill"),
     ("devotional", "bhakti_ambient_chill"),
     ("hardstyle", "hardstyle_vocal_anthem"),
+    ("hard techno", "hardstyle_vocal_anthem"),
+    ("techno", "hardstyle_vocal_anthem"),
+    ("aggressive", "dark_brazilian_phonk"),
     ("gym", "hardstyle_vocal_anthem"),
     ("trap", "desi_bass_trap"),
     ("desi bass", "desi_bass_trap"),
@@ -73,6 +76,8 @@ _LANG_KEYWORDS: List[Tuple[str, str]] = [
     ("gujarati", "gu"),
     ("haryanvi", "hr"),
     ("sanskrit", "sa"),
+    ("sankirt", "sa"),
+    ("sanskirt", "sa"),
     ("spanish", "es"),
     ("arabic", "ar"),
     ("japanese", "ja"),
@@ -198,8 +203,9 @@ def infer_musical_cues_from_text(
                 break
 
     mood_vocab = [
+        "aggressive", "heavy", "distorted", "raw", "hard", "intense", "high-energy",
         "soulful", "heartfelt", "emotional", "dreamy", "warm", "nostalgic",
-        "dark", "aggressive", "euphoric", "hypnotic", "cinematic", "uplifting",
+        "dark", "euphoric", "hypnotic", "cinematic", "uplifting",
         "peaceful", "intimate", "energetic", "late-night", "rain", "festive",
         "devotional", "hustle", "melodic", "club", "bass", "acoustic",
     ]

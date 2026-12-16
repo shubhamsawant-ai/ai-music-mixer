@@ -375,6 +375,101 @@ BUILTIN_VOCAL_MIX_STYLES: List[StyleSpec] = [
 ]
 
 
+
+EXTRA_DYNAMIC_STYLES: List[StyleSpec] = [
+    StyleSpec(
+        id="aggressive_phonk_rave",
+        label="Aggressive Drift Phonk Rave",
+        modes=["create", "remix", "mashup"],
+        bpm_min=135,
+        bpm_max=158,
+        default_bpm=146,
+        target_lufs=-8.0,
+        default_video_mode="bass_quake",
+        vocal_pocket_db=-2.8,
+        acestep_tags="aggressive drift phonk rave, distorted 808 sub bass, relentless metallic cowbell riff, raw hard-hitting kick, intense club tension",
+        seo_keywords=["aggressive phonk", "drift phonk rave", "146 bpm phonk", "heavy 808 bass"],
+        seo_hashtags=["#AggressivePhonk", "#DriftPhonk", "#146BPM"],
+        description="High-intensity aggressive drift phonk with distorted 808s and sharp cowbell drive.",
+    ),
+    StyleSpec(
+        id="hard_techno_industrial",
+        label="Hard Techno Industrial",
+        modes=["create", "remix", "mashup"],
+        bpm_min=140,
+        bpm_max=162,
+        default_bpm=150,
+        target_lufs=-8.2,
+        default_video_mode="cyber_grid",
+        vocal_pocket_db=-3.2,
+        acestep_tags="hard industrial techno, pounding four-on-the-floor kick, dark acid 303 synth stabs, metallic percussion rolls, relentless warehouse groove",
+        seo_keywords=["hard techno", "industrial techno", "150 bpm techno", "dark rave mix"],
+        seo_hashtags=["#HardTechno", "#IndustrialTechno", "#150BPM"],
+        description="Relentless industrial hard techno built for high-BPM warehouse and workout momentum.",
+    ),
+    StyleSpec(
+        id="psy_trance_tandav",
+        label="Psytrance Tandav / Vedic Rave",
+        modes=["create", "remix", "mashup"],
+        bpm_min=136,
+        bpm_max=152,
+        default_bpm=144,
+        target_lufs=-8.5,
+        default_video_mode="psy_vortex",
+        vocal_pocket_db=-2.8,
+        acestep_tags="shamanic psytrance tandav groove, rolling 16th-note psy bassline, hypnotic acid leads, tribal dhol and tabla transients, ecstatic trance build",
+        seo_keywords=["psytrance tandav", "vedic rave", "shamanic psytrance", "144 bpm trance"],
+        seo_hashtags=["#Psytrance", "#TandavRave", "#VedicEDM"],
+        description="High-energy psytrance and tribal percussion tailored for energetic chants and mantras.",
+    ),
+    StyleSpec(
+        id="desi_hype_trap",
+        label="Desi Hype Trap & Dhol",
+        modes=["create", "remix", "mashup"],
+        bpm_min=120,
+        bpm_max=145,
+        default_bpm=134,
+        target_lufs=-8.5,
+        default_video_mode="bass_quake",
+        vocal_pocket_db=-3.0,
+        acestep_tags="desi hype trap, booming 808 sub bass, punchy dhol and tasha fills, crisp trap hi-hats, aggressive festival club drop",
+        seo_keywords=["desi hype trap", "indian trap dhol", "808 desi mix", "club hype beat"],
+        seo_hashtags=["#DesiTrap", "#DholBass", "#HypeBeat"],
+        description="Punchy desi percussion combined with heavy 808 sub bass and festival trap energy.",
+    ),
+    StyleSpec(
+        id="cyber_synth_action",
+        label="Cyberpunk Synth Action",
+        modes=["create", "remix", "mashup"],
+        bpm_min=124,
+        bpm_max=146,
+        default_bpm=135,
+        target_lufs=-9.0,
+        default_video_mode="neon_wave",
+        vocal_pocket_db=-3.0,
+        acestep_tags="dark cyberpunk synth action, pulsing analog bass arpeggio, heavy gated percussion, tense sci-fi brass swells, high-adrenaline drive",
+        seo_keywords=["cyberpunk synth", "dark synthwave action", "135 bpm synth", "night drive action"],
+        seo_hashtags=["#CyberpunkSynth", "#DarkSynth", "#ActionMix"],
+        description="Driving dark synthwave and industrial action pulses for high-focus or high-speed ideas.",
+    ),
+    StyleSpec(
+        id="melodic_progressive_peak",
+        label="Melodic Progressive Peak",
+        modes=["create", "remix", "mashup"],
+        bpm_min=124,
+        bpm_max=136,
+        default_bpm=130,
+        target_lufs=-9.5,
+        default_video_mode="eclipse_halo",
+        vocal_pocket_db=-3.0,
+        acestep_tags="melodic progressive peak trance, soaring supersaw chords, emotional breakdown pads, tight sidechained bass, uplifting stadium drop",
+        seo_keywords=["melodic progressive", "peak trance", "130 bpm progressive", "festival anthem"],
+        seo_hashtags=["#MelodicProgressive", "#PeakTrance", "#130BPM"],
+        description="Emotional harmonic progression building into soaring melodic peak drops.",
+    ),
+]
+
+
 def _slugify_id(raw: str) -> str:
     clean = re.sub(r"[^a-z0-9]+", "_", str(raw or "").strip().lower()).strip("_")
     return clean
@@ -484,7 +579,7 @@ class MusicRegistryService:
 
     def list_styles(self, mode: Optional[str] = None) -> List[StyleSpec]:
         with self._lock:
-            merged: Dict[str, StyleSpec] = {s.id: s for s in BUILTIN_VOCAL_MIX_STYLES}
+            merged: Dict[str, StyleSpec] = {s.id: s for s in [*BUILTIN_VOCAL_MIX_STYLES, *EXTRA_DYNAMIC_STYLES]}
             custom = self._read_custom_file()
             for st in custom.styles:
                 merged[st.id] = st

@@ -100,6 +100,11 @@ def _slugify(raw: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(raw or "").strip().lower()).strip("_")
 
 
+def _unwrap_audio(result: Any) -> np.ndarray:
+    raw = result[0] if isinstance(result, tuple) else result
+    return _to_samples_first(raw)
+
+
 def _to_samples_first(audio: np.ndarray) -> np.ndarray:
     arr = np.asarray(audio, dtype=np.float32)
     if arr.ndim == 1:

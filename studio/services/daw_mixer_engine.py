@@ -9,12 +9,12 @@ from scipy import signal
 
 from studio.models.session import ArrangementSection, DawBus, FxNode, SessionLayer, default_daw_buses
 from studio.pipeline.step3_producer_mix import _apply_board, _match_lufs, _vocal_mid_pocket
+from studio.helpers.audio_helpers import unwrap_audio_result as _unwrap_audio
 from studio.services.fx_engine import (
     FxEngineService,
     _biquad_shelf_or_peak,
     _to_channels_first,
     _to_samples_first,
-    _unwrap_audio,
     get_default_fx_engine,
 )
 
