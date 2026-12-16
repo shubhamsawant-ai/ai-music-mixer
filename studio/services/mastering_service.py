@@ -180,8 +180,8 @@ def clean_ace_step_audio(
       3. 20 ms boundary micro-fades to eliminate start/end edit clicks.
 
     Tier 2 — Metric-Gated Repair (skipped completely when audio is already clean):
-      4. 3.1 kHz nasal harshness notch: fires proportionally when 2.0-4.2 kHz energy > 0 dB
-         vs. body, scaling smoothly down to `notch_gain_db` (at >= +3.5 dB).
+      4. 3.1 kHz nasal harshness notch: fires proportionally when 2.0-4.2 kHz energy > +1.25 dB
+         vs. body, scaling smoothly down to `notch_gain_db` (at >= +4.0 dB).
       5. 3rd-order Butterworth (-18 dB/oct) de-hiss low-pass: bypassed when 13.5-19.5 kHz
          hiss <= -14 dB vs. upper-mids; tapers from 17.5 kHz down to `de_hiss_cutoff`
          as hiss rises to -5.5 dB.
@@ -215,11 +215,11 @@ def clean_ace_step_audio(
     harsh_db, hiss_db = _analyze_spectral_metrics(arr, sr)
 
     if adaptive:
-        # Metric-gated 3.1 kHz notch
-        if harsh_db <= 0.0:
+        # Metric-gated 3.1 kHz notch (deadband below +1.25 dB preserves warm pink-noise balance)
+        if harsh_db <= 1.25:
             applied_notch_db = 0.0
         else:
-            frac_h = min(1.0, harsh_db / 3.5)
+            frac_h = min(1.0, (harsh_db - 1.25) / 2.75)
             applied_notch_db = round(float(notch_gain_db) * frac_h, 2)
             if applied_notch_db > -0.15:
                 applied_notch_db = 0.0
@@ -236,19 +236,18 @@ def clean_ace_step_audio(
         applied_notch_db = float(notch_gain_db)
         applied_lpf_hz = round(floor_lpf_hz, 1) if floor_lpf_hz > 6000.0 else None
 
-    # Tier 1b + Tier 2a: 30 Hz HPF + conditional 3.1 kHz notch
-    try:
-        from pedalboard import HighpassFilter, PeakFilter, Pedalboard
+    # Tier 1b: Double-precision 30 Hz HPF (avoids float32 IIR DC limit-cycle drift)
+    sos_hp = butter(4, 30.0, btype="highpass", fs=sr, output="sos")
+    arr = sosfilt(sos_hp, arr, axis=1)
 
-        filters = [HighpassFilter(cutoff_frequency_hz=30.0)]
-        if applied_notch_db <= -0.15 and notch_freq < nyquist - 500.0:
-            filters.append(PeakFilter(cutoff_frequency_hz=notch_freq, gain_db=applied_notch_db, q=3.5))
-        arr = np.asarray(Pedalboard(filters)(arr.astype(np.float32), sr), dtype=np.float64)
-    except ImportError:
-        sos_hp = butter(4, 30.0, btype="highpass", fs=sr, output="sos")
-        arr = sosfilt(sos_hp, arr, axis=1)
+    # Tier 2a: Conditional 3.1 kHz nasal harshness notch
+    if applied_notch_db <= -0.15 and notch_freq < nyquist - 500.0:
+        try:
+            from pedalboard import PeakFilter, Pedalboard
 
-        if applied_notch_db <= -0.15 and notch_freq < nyquist - 500.0:
+            notch_board = Pedalboard([PeakFilter(cutoff_frequency_hz=notch_freq, gain_db=applied_notch_db, q=3.5)])
+            arr = np.asarray(notch_board(arr.astype(np.float32), sr), dtype=np.float64)
+        except ImportError:
             b_pk, a_pk = iirpeak(notch_freq, Q=3.5, fs=sr)
             cut_ratio = 1.0 - float(10.0 ** (applied_notch_db / 20.0))
             for ch in range(arr.shape[0]):
@@ -288,6 +287,9 @@ def clean_ace_step_audio(
         else:
             arr[0] = mono_sub + high_band[0]
             arr[1] = mono_sub + high_band[1]
+
+    # Re-center residual sub-Hz mean before boundary fades
+    arr -= np.mean(arr, axis=1, keepdims=True)
 
     # Tier 1d: 20 ms micro-fades to eliminate boundary clicks
     if apply_edge_fades:
@@ -391,14 +393,20 @@ def master_and_tag_track(
         gain_db = float(np.clip(target_lufs - cur_lufs, -12.0, 9.0))
         arr = arr * float(10.0 ** (gain_db / 20.0))
 
-    ceiling = Pedalboard(
-        [
-            Gain(gain_db=0.9),
-            Limiter(threshold_db=-0.1, release_ms=90.0),
-            Gain(gain_db=-1.0),
-        ]
-    )
-    arr = np.asarray(ceiling(arr, sr), dtype=np.float32)
+    peak_lin = float(np.max(np.abs(arr))) if arr.size else 0.0
+    ceiling_lin = 0.8912509  # -1.0 dBFS
+    if peak_lin > ceiling_lin:
+        ceiling = Pedalboard(
+            [
+                Gain(gain_db=0.9),
+                Limiter(threshold_db=-0.1, release_ms=90.0),
+                Gain(gain_db=-1.0),
+            ]
+        )
+        arr = np.asarray(ceiling(arr, sr), dtype=np.float32)
+        post_peak = float(np.max(np.abs(arr))) if arr.size else 0.0
+        if post_peak > ceiling_lin:
+            arr = arr * (ceiling_lin / post_peak)
 
     final_lufs = float(pyln.Meter(sr).integrated_loudness(arr.T.astype(np.float64)))
     final_peak = float(20.0 * np.log10(float(np.max(np.abs(arr))) + 1e-12))

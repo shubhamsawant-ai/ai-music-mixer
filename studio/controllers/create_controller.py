@@ -37,7 +37,15 @@ class CreateController:
         client = AceStepClient(req.acestep_url)
         models = client.require_healthy()
         has_base = any("base" in m.lower() for m in models)
-        preset = CREATE_PRESETS[req.style]
+        from studio.orchestrator.style_utils import normalize_style
+
+        resolved_style, _ = normalize_style(
+            req.style,
+            valid_styles=tuple(CREATE_PRESETS.keys()),
+            mode="create",
+            default="garrix_trance",
+        )
+        preset = CREATE_PRESETS[resolved_style]
 
         bpm = req.bpm or preset["bpm"]
         key_scale = req.key or preset["key"]
@@ -70,11 +78,10 @@ class CreateController:
             "batch_size": 1,
             "audio_format": "wav",
         }
-        if has_custom_lyrics:
-            if req.lang and req.lang.lower() != "auto":
-                payload["vocal_language"] = req.lang.lower()
-            else:
-                payload["use_cot_language"] = True
+        if req.lang and req.lang.lower() != "auto":
+            payload["vocal_language"] = req.lang.lower()
+        elif has_custom_lyrics:
+            payload["use_cot_language"] = True
 
         if req.seed is not None:
             payload["seed"] = int(req.seed)

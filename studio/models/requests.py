@@ -109,6 +109,8 @@ class RemixTrackRequest:
     output_dir: Path = DEFAULT_OUTPUT_DIR
     name: Optional[str] = None
     export_wav: bool = True
+    export_stems: bool = False
+    target_lufs: Optional[float] = None
     bitrate: str = DEFAULT_BITRATE
     no_lyrics_overlay: bool = False
     clean_ai_artifacts: bool = True

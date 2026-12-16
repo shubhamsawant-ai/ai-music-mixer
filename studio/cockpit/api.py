@@ -1203,9 +1203,7 @@ def create_app(
                 persist=True,
             )
             return {**result, "options": llm_router.list_options()}
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except RuntimeError as exc:
+        except (ValueError, RuntimeError, ImportError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/assist/spec")

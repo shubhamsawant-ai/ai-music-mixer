@@ -70,7 +70,7 @@ def _normalize_spec_data(
     default_bpm = int(round((low_bpm + high_bpm) / 2))
 
     raw_lang = str(raw_spec.get("lang") or "en").strip().lower()
-    lang = "hi" if any(k in raw_lang for k in ("hi", "hindi", "hinglish", "sanskrit")) else "en"
+    lang = "hi" if any(k in raw_lang for k in ("hi", "hindi", "hinglish", "sanskrit", "bhojpuri")) else "en"
 
     raw_vtype = str(raw_spec.get("voice_type") or "male").strip().lower()
     if any(k in raw_vtype for k in ("duet", "choir", "group", "chorus", "both")):

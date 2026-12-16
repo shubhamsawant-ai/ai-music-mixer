@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -48,11 +50,11 @@ def resolve_lyrics_and_prompt(
     voice_desc = resolve_voice_description(voice, voice_type, lang, preset)
     explicit_voice = bool(voice or voice_type)
 
-    if (has_custom_lyrics or explicit_voice) and not custom_prompt:
-        prompt = prompt.replace(", instrumental", "").replace("instrumental", "").strip(" ,")
-        if voice_desc.lower() not in prompt.lower():
-            prompt = f"{prompt}, {voice_desc}"
-    elif explicit_voice and voice_desc.lower() not in prompt.lower():
-        prompt = f"{prompt}, {voice_desc}"
+    if has_custom_lyrics or explicit_voice:
+        prompt = re.sub(r"\binstrumental\b", "", prompt, flags=re.IGNORECASE)
+        prompt = re.sub(r"\s*,\s*,+", ", ", prompt)
+        prompt = re.sub(r"^\s*,\s*|\s*,\s*$", "", prompt).strip()
+        if voice_desc and voice_desc.lower() not in prompt.lower():
+            prompt = f"{prompt}, {voice_desc}" if prompt else voice_desc
 
     return prompt, lyrics, has_custom_lyrics

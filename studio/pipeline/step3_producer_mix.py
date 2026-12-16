@@ -63,7 +63,7 @@ class ProducerMixPlan(BaseModel):
     room_chords_send: float = Field(default=0.11, ge=0.0, le=0.28)
     room_drums_send: float = Field(default=0.06, ge=0.0, le=0.20)
 
-    master_target_lufs: float = Field(default=-14.0, ge=-16.0, le=-13.2)
+    master_target_lufs: float = Field(default=-14.0, ge=-18.0, le=-6.5)
 
 
 def _db_to_lin(db_val: float) -> float:
@@ -136,6 +136,7 @@ def _plan_producer_mix(
     ollama_url: str,
     model_name: str,
     use_llm: bool,
+    target_lufs: Optional[float] = None,
 ) -> ProducerMixPlan:
     ref_dna = step2_report.get("reference_style_dna")
     fallback = ProducerMixPlan(source="studio-fallback")
@@ -155,8 +156,10 @@ def _plan_producer_mix(
         fallback.kick_to_bass_duck_db = 3.2
     if ref_dna and isinstance(ref_dna.get("integrated_lufs"), (int, float)):
         fallback.master_target_lufs = float(
-            np.clip(ref_dna["integrated_lufs"] - 0.5, -15.5, -12.5)
+            np.clip(ref_dna["integrated_lufs"] - 0.5, -16.0, -7.5)
         )
+    if target_lufs is not None:
+        fallback.master_target_lufs = float(np.clip(target_lufs, -18.0, -6.5))
 
     if not use_llm:
         return fallback
@@ -168,6 +171,7 @@ def _plan_producer_mix(
         "instrumental_gaps_count": len(vocal_map.get("instrumental_gaps", [])),
         "instruments_qa": step2_report.get("instruments"),
         "reference_style_dna": ref_dna,
+        "requested_master_target_lufs": target_lufs,
     }
 
     prompt = (
@@ -220,6 +224,8 @@ def _plan_producer_mix(
         parsed = json.loads(_extract_json(str(resp.json().get("response", ""))))
         parsed["source"] = f"ollama:{model_name}"
         plan = ProducerMixPlan.model_validate(parsed)
+        if target_lufs is not None:
+            plan.master_target_lufs = float(np.clip(target_lufs, -18.0, -6.5))
         logger.info("Producer AI (%s) plan: %s", model_name, plan.reasoning)
         return plan
     except (
@@ -358,6 +364,8 @@ def run_step3(
     comment: Optional[str] = None,
     clean_ai_artifacts: bool = True,
     de_hiss_cutoff: float = DEFAULT_DEHISS_CUTOFF_HZ,
+    target_lufs: Optional[float] = None,
+    export_stems: bool = False,
 ) -> Dict[str, Any]:
     s1_dir = Path(step1_dir)
     s2_dir = Path(step2_dir) if step2_dir else (s1_dir / "step2_instruments")
@@ -443,6 +451,7 @@ def run_step3(
         ollama_url=ollama_url,
         model_name=ollama_model,
         use_llm=use_llm,
+        target_lufs=target_lufs,
     )
 
     logger.info("=== Step 3.3: Per-Stem Studio EQ & Dynamics ===")
@@ -569,7 +578,8 @@ def run_step3(
         cleanup_report_dict = cleanup_rep.to_dict()
         logger.info("AI Cleanup [remix band_bus]: %s", cleanup_rep.summary())
     summed = _ensure_stereo_f32(voc_proc + band_bus + room_glue)
-    summed = _match_lufs(summed, sr, plan.master_target_lufs - 0.8, max_gain_db=6.0)
+    pre_glue_lufs = min(plan.master_target_lufs - 0.8, -13.5)
+    summed = _match_lufs(summed, sr, pre_glue_lufs, max_gain_db=6.0)
 
     master_glue = Pedalboard(
         [
@@ -579,18 +589,23 @@ def run_step3(
         ]
     )
     mastered = _apply_board(summed, sr, master_glue)
-    mastered = _match_lufs(mastered, sr, plan.master_target_lufs, max_gain_db=6.0)
+    mastered = _match_lufs(mastered, sr, plan.master_target_lufs, max_gain_db=10.0)
 
-    # Pedalboard's Limiter applies (-threshold_db) makeup gain up to 0 dBFS.
-    # +0.9 dB -> Limiter(-0.1 dB) -> -1.0 dB keeps integrated LUFS untouched while enforcing a clean -1.0 dBFS ceiling.
-    ceiling_board = Pedalboard(
-        [
-            Gain(gain_db=0.9),
-            Limiter(threshold_db=-0.1, release_ms=100.0),
-            Gain(gain_db=-1.0),
-        ]
-    )
-    mastered = _apply_board(mastered, sr, ceiling_board)
+    # Peak-gated -1.0 dBFS ceiling: untouched when already below ceiling; +0.9 -> Limiter(-0.1) -> -1.0 preserves LUFS on Pedalboard.
+    peak_lin = float(np.max(np.abs(mastered))) if mastered.size else 0.0
+    ceiling_lin = 0.8912509  # -1.0 dBFS
+    if peak_lin > ceiling_lin:
+        ceiling_board = Pedalboard(
+            [
+                Gain(gain_db=0.9),
+                Limiter(threshold_db=-0.1, release_ms=100.0),
+                Gain(gain_db=-1.0),
+            ]
+        )
+        mastered = _apply_board(mastered, sr, ceiling_board)
+        post_peak = float(np.max(np.abs(mastered))) if mastered.size else 0.0
+        if post_peak > ceiling_lin:
+            mastered = _ensure_stereo_f32(mastered * (ceiling_lin / post_peak))
 
     final_lufs = float(
         pyln.Meter(sr).integrated_loudness(mastered.T.astype(np.float64))
@@ -610,6 +625,20 @@ def run_step3(
         artifacts["wav"] = save_wav(
             mastered, sr, out_root / f"{stem_label}.wav", subtype="PCM_24"
         )
+    if export_stems:
+        stems_dir = out_root / f"{stem_label}_stems"
+        stems_dir.mkdir(parents=True, exist_ok=True)
+        bounced: Dict[str, str] = {}
+        for s_name, s_arr in (
+            ("vocals", voc_proc),
+            ("drums", drums_proc),
+            ("bass", bass_proc),
+            ("chords", chords_proc),
+            ("room_glue", room_glue),
+        ):
+            s_path = save_wav(s_arr, sr, stems_dir / f"{s_name}.wav", subtype="PCM_24")
+            bounced[s_name] = str(s_path)
+        artifacts["stems"] = bounced
 
     if any([cover, title, artist, album, genre]):
         tag_targets = [mp3_path] + ([artifacts["wav"]] if "wav" in artifacts else [])

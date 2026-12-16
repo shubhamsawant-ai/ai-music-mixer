@@ -324,6 +324,8 @@ def run_step2(
     ollama_model: str = "llama3.1:8b",
     use_llm: bool = True,
     tag: str = "default",
+    vocal_language: Optional[str] = None,
+    cache_fingerprint: Optional[str] = None,
 ) -> Path:
     s1_dir = Path(step1_dir)
     vocal_map_path = s1_dir / "vocal_map.json"
@@ -412,8 +414,13 @@ def run_step2(
     lyrics_text = "\n".join(
         line["text"] for line in vocal_map.get("lyrics", []) if line.get("text")
     ).strip()
-    vocal_lang = vocal_map.get("detected_language") or "hi"
-    if vocal_lang in ("skipped", "unknown"):
+    req_lang = (vocal_language or "").strip().lower()
+    detected_lang = str(vocal_map.get("detected_language") or "").strip().lower()
+    if req_lang and req_lang not in ("auto", "skipped", "unknown"):
+        vocal_lang = req_lang
+    elif detected_lang and detected_lang not in ("skipped", "unknown"):
+        vocal_lang = detected_lang
+    else:
         vocal_lang = "hi"
 
     # Build lightweight 16-bit WAV upload for ACE-Step
@@ -568,6 +575,7 @@ def run_step2(
     report_path = inst_dir / "step2_instruments_report.json"
     report_data = {
         "step1_dir": str(s1_dir),
+        "cache_fingerprint": cache_fingerprint,
         "engine_used": chosen_engine,
         "caption_used": caption,
         "reference_style_dna": ref_dna.model_dump() if ref_dna else None,

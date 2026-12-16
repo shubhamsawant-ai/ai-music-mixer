@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 import librosa
 import numpy as np
 import soundfile as sf
-from pedalboard import Compressor, HighpassFilter, Limiter, Pedalboard, Reverb
+from pedalboard import Compressor, Gain, HighpassFilter, Limiter, Pedalboard, Reverb
 from pydantic import BaseModel, Field
 
 from studio.orchestrator.metadata_service import (
@@ -105,14 +105,44 @@ def _parse_key_signature(key_str: Optional[str]) -> Optional[Tuple[int, str]]:
     return pc, mode
 
 
+_PC_TO_MAJOR_KEY: Tuple[str, ...] = (
+    "C major", "C# major", "D major", "Eb major", "E major", "F major",
+    "F# major", "G major", "Ab major", "A major", "Bb major", "B major",
+)
+_PC_TO_MINOR_KEY: Tuple[str, ...] = (
+    "A minor", "Bb minor", "B minor", "C minor", "C# minor", "D minor",
+    "Eb minor", "E minor", "F minor", "F# minor", "G minor", "G# minor",
+)
+
+
+def _suggest_centered_master_key(keys: List[str], prefer_minor: bool = True) -> Optional[str]:
+    parsed = [p for k in keys if (p := _parse_key_signature(k)) is not None]
+    if len(parsed) < 2:
+        return None
+    rels = [((pc + 3) % 12 if mode == "minor" else pc) for pc, mode in parsed]
+    best_rel = rels[0]
+    best_max_shift = 12
+    best_sum_shift = 144
+    for cand in range(12):
+        shifts = [abs(((cand - r + 6) % 12) - 6) for r in rels]
+        m_shift = max(shifts)
+        s_shift = sum(shifts)
+        if (m_shift, s_shift) < (best_max_shift, best_sum_shift):
+            best_max_shift = m_shift
+            best_sum_shift = s_shift
+            best_rel = cand
+    return _PC_TO_MINOR_KEY[best_rel] if prefer_minor else _PC_TO_MAJOR_KEY[best_rel]
+
+
 def compute_pitch_shift_semitones(
     source_key: Optional[str],
     target_key: Optional[str],
     max_semitones: int = 4,
 ) -> Tuple[int, str]:
     """
-    Computes shortest harmonic semitone shift between source_key and target_key.
-    Accounts for relative major/minor equivalence (e.g. A minor <-> C major = 0 shift).
+    Computes exact shortest harmonic semitone shift (-6..+6) between source_key and target_key.
+    Accounts for relative major/minor equivalence (e.g. A minor <-> C major = 0 shift)
+    and never truncates an interval into an out-of-tune pitch.
     """
     src = _parse_key_signature(source_key)
     tgt = _parse_key_signature(target_key)
@@ -136,8 +166,7 @@ def compute_pitch_shift_semitones(
     else:
         compat = "caution"
 
-    clamped = max(-max_semitones, min(max_semitones, raw_delta))
-    return int(clamped), compat
+    return int(raw_delta), compat
 
 
 def _allocate_next_version_dir(output_dir: Path, base_slug: str) -> Tuple[int, Path]:
@@ -185,23 +214,37 @@ def _load_audio_stereo(path: Path, target_sr: int = 44100) -> Tuple[np.ndarray, 
 
 
 
-def _time_stretch_stereo(stereo: np.ndarray, rate: float) -> np.ndarray:
+def _time_stretch_stereo(stereo: np.ndarray, rate: float, sr: int = 44100) -> np.ndarray:
     safe_rate = float(np.clip(rate, 0.72, 1.38))
     if abs(safe_rate - 1.0) < 0.01:
         return stereo
-    left = librosa.effects.time_stretch(stereo[:, 0].astype(np.float32), rate=safe_rate)
-    right = librosa.effects.time_stretch(stereo[:, 1].astype(np.float32), rate=safe_rate)
-    n = min(len(left), len(right))
-    return np.stack([left[:n], right[:n]], axis=1).astype(np.float32)
+    try:
+        import pyrubberband as pyrb  # type: ignore[import-untyped]
+
+        stretched = pyrb.time_stretch(stereo.astype(np.float64), sr, safe_rate)
+        return _to_samples_first(stretched)
+    except Exception:
+        left = librosa.effects.time_stretch(stereo[:, 0].astype(np.float32), rate=safe_rate)
+        right = librosa.effects.time_stretch(stereo[:, 1].astype(np.float32), rate=safe_rate)
+        n = min(len(left), len(right))
+        out = np.stack([left[:n], right[:n]], axis=1).astype(np.float32)
+        return np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def _pitch_shift_stereo(stereo: np.ndarray, sr: int, semitones: int) -> np.ndarray:
     if semitones == 0:
         return stereo
-    left = librosa.effects.pitch_shift(stereo[:, 0].astype(np.float32), sr=sr, n_steps=float(semitones))
-    right = librosa.effects.pitch_shift(stereo[:, 1].astype(np.float32), sr=sr, n_steps=float(semitones))
-    n = min(len(left), len(right))
-    return np.stack([left[:n], right[:n]], axis=1).astype(np.float32)
+    try:
+        import pyrubberband as pyrb  # type: ignore[import-untyped]
+
+        shifted = pyrb.pitch_shift(stereo.astype(np.float64), sr, float(semitones))
+        return _to_samples_first(shifted)
+    except Exception:
+        left = librosa.effects.pitch_shift(stereo[:, 0].astype(np.float32), sr=sr, n_steps=float(semitones))
+        right = librosa.effects.pitch_shift(stereo[:, 1].astype(np.float32), sr=sr, n_steps=float(semitones))
+        n = min(len(left), len(right))
+        out = np.stack([left[:n], right[:n]], axis=1).astype(np.float32)
+        return np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def _apply_edge_fades(stereo: np.ndarray, sr: int, fade_sec: float = 0.35) -> np.ndarray:
@@ -428,7 +471,20 @@ class MultiVocalMashupService:
             or (style_spec.default_bpm if style_spec else 0)
             or (sum(bpms) / len(bpms) if bpms else 128.0)
         )
-        master_key = str(req.master_key or first_key or "A minor").strip()
+        if req.master_key:
+            master_key = str(req.master_key).strip()
+        else:
+            slot_keys = [str(e["detected_key"]) for e in analyzed_slots if e.get("detected_key")]
+            first_parsed = _parse_key_signature(first_key)
+            prefer_minor = (first_parsed[1] == "minor") if first_parsed else True
+            centered = _suggest_centered_master_key(slot_keys, prefer_minor=prefer_minor)
+            if centered and first_key:
+                max_from_first = max(
+                    abs(compute_pitch_shift_semitones(k, first_key)[0]) for k in slot_keys
+                )
+                master_key = centered if max_from_first > 4 else first_key
+            else:
+                master_key = str(first_key or "A minor").strip()
 
         warnings: List[str] = []
         plan_tracks: List[Dict[str, Any]] = []
@@ -443,7 +499,7 @@ class MultiVocalMashupService:
                 )
             if compat == "caution":
                 warnings.append(
-                    f"'{entry['label']}' ({entry['detected_key']}) is far from Master Key {master_key}; pitch shift clamped to {semitones:+d} st for natural vocals."
+                    f"'{entry['label']}' ({entry['detected_key']}) requires a wide {semitones:+d} st harmonic shift to match {master_key}; consider a midpoint Master Key for natural vocal timbre."
                 )
 
             plan_tracks.append(
@@ -500,8 +556,10 @@ class MultiVocalMashupService:
         target_lufs = float(plan["target_lufs"])
         vocal_pocket_db = float(plan["vocal_pocket_db"])
 
-        vocal_clips: List[Tuple[int, np.ndarray]] = []
+        lead_clips: List[Tuple[int, np.ndarray]] = []
+        harmony_clips: List[Tuple[int, np.ndarray]] = []
         backing_clips: List[Tuple[int, np.ndarray]] = []
+        covered_bed_ranges: List[Tuple[int, int]] = []
         source_names: List[str] = []
 
         for idx, slot in enumerate(req.sources):
@@ -531,7 +589,7 @@ class MultiVocalMashupService:
                 seg = stereo
 
             # Tempo lock + harmonic pitch shift
-            seg = _time_stretch_stereo(seg, float(tplan["stretch_ratio"]))
+            seg = _time_stretch_stereo(seg, float(tplan["stretch_ratio"]), sr=sr)
             seg = _pitch_shift_stereo(seg, sr, int(tplan["pitch_shift_semitones"]))
             seg = _apply_edge_fades(seg, sr, fade_sec=float(slot.fade_sec or 0.35))
             seg = (seg * _db_to_gain(float(slot.gain_db or 0.0))).astype(np.float32)
@@ -541,51 +599,100 @@ class MultiVocalMashupService:
 
             if slot.role == "backing_bed" or slot.use_stem == "no_vocals":
                 backing_clips.append((offset_samp, seg))
+                covered_bed_ranges.append((offset_samp, offset_samp + len(seg)))
             else:
-                # Apply vocal studio polish: 95Hz HPF + gentle vocal glue compressor + subtle air reverb
+                is_harmony = slot.role == "harmony_layer"
                 vocal_board = Pedalboard(
                     [
-                        HighpassFilter(cutoff_frequency_hz=95.0),
+                        HighpassFilter(cutoff_frequency_hz=120.0 if is_harmony else 95.0),
                         Compressor(threshold_db=-18.0, ratio=3.0, attack_ms=8.0, release_ms=90.0),
-                        Reverb(room_size=0.22, damping=0.55, wet_level=0.09, dry_level=0.95),
+                        Reverb(
+                            room_size=0.30 if is_harmony else 0.22,
+                            damping=0.55,
+                            wet_level=0.16 if is_harmony else 0.09,
+                            dry_level=0.88 if is_harmony else 0.95,
+                        ),
                     ]
                 )
                 polished = _unwrap_audio(_apply_board(_to_channels_first(seg), sr, vocal_board))
-                vocal_clips.append((offset_samp, polished))
+                if is_harmony:
+                    mid = 0.5 * (polished[:, 0] + polished[:, 1])
+                    side = 0.5 * (polished[:, 0] - polished[:, 1]) * 1.35
+                    polished = np.stack([mid + side, mid - side], axis=1).astype(np.float32)
+                    harmony_clips.append((offset_samp, polished))
+                else:
+                    lead_clips.append((offset_samp, polished))
 
-                # If backing_mode == source_instrumental and this source has an instrumental stem, reuse first available bed
-                if req.backing_mode == "source_instrumental" and not backing_clips and stems.get("no_vocals"):
+                # Fill uncovered timeline windows with time/key-locked source instrumental when backing_mode == source_instrumental
+                if req.backing_mode == "source_instrumental" and stems.get("no_vocals"):
                     bed_stereo, _ = _load_audio_stereo(Path(stems["no_vocals"]), target_sr=sr)
                     bed_seg = bed_stereo[start_samp:end_samp] if end_samp <= len(bed_stereo) else bed_stereo
-                    bed_seg = _time_stretch_stereo(bed_seg, float(tplan["stretch_ratio"]))
+                    bed_seg = _time_stretch_stereo(bed_seg, float(tplan["stretch_ratio"]), sr=sr)
                     bed_seg = _pitch_shift_stereo(bed_seg, sr, int(tplan["pitch_shift_semitones"]))
-                    bed_seg = _apply_edge_fades(bed_seg, sr, fade_sec=0.4)
-                    backing_clips.append((offset_samp, bed_seg))
+                    bed_seg = _apply_edge_fades(bed_seg, sr, fade_sec=0.45)
+                    bed_end = offset_samp + len(bed_seg)
+                    overlaps_existing = any(
+                        max(offset_samp, s0) < min(bed_end, e0) - int(0.5 * sr)
+                        for s0, e0 in covered_bed_ranges
+                    )
+                    if not overlaps_existing:
+                        backing_clips.append((offset_samp, bed_seg))
+                        covered_bed_ranges.append((offset_samp, bed_end))
 
+        all_vocal_clips = lead_clips + harmony_clips
         total_samples = max(
-            [off + len(clip) for off, clip in (vocal_clips + backing_clips)] or [sr * 4]
+            [off + len(clip) for off, clip in (all_vocal_clips + backing_clips)] or [sr * 4]
         )
-        vocal_bus = np.zeros((total_samples, 2), dtype=np.float32)
-        for off, clip in vocal_clips:
-            vocal_bus[off : off + len(clip)] += clip
+        lead_bus = np.zeros((total_samples, 2), dtype=np.float32)
+        for off, clip in lead_clips:
+            lead_bus[off : off + len(clip)] += clip
+
+        harmony_bus = np.zeros((total_samples, 2), dtype=np.float32)
+        for off, clip in harmony_clips:
+            harmony_bus[off : off + len(clip)] += clip
+
+        if len(harmony_clips) > 0 and len(lead_clips) > 0:
+            harmony_bus = _unwrap_audio(
+                _vocal_mid_pocket(_to_channels_first(harmony_bus), _to_channels_first(lead_bus), sr, duck_db=2.5)
+            )
+        vocal_bus = (lead_bus + harmony_bus * 0.85).astype(np.float32)
 
         backing_bus = np.zeros((total_samples, 2), dtype=np.float32)
         for off, clip in backing_clips:
             backing_bus[off : off + len(clip)] += clip
 
         # Dynamic mid-pocket ducking on backing bed when vocals are active
-        if len(backing_clips) > 0 and len(vocal_clips) > 0:
-            backing_bus = _unwrap_audio(_vocal_mid_pocket(_to_channels_first(backing_bus), _to_channels_first(vocal_bus), sr, duck_db=abs(vocal_pocket_db)))
+        if len(backing_clips) > 0 and len(all_vocal_clips) > 0:
+            backing_bus = _unwrap_audio(
+                _vocal_mid_pocket(
+                    _to_channels_first(backing_bus),
+                    _to_channels_first(vocal_bus),
+                    sr,
+                    duck_db=abs(vocal_pocket_db),
+                )
+            )
 
         raw_mix = (backing_bus * 0.88 + vocal_bus * 0.95).astype(np.float32)
         peak = float(np.max(np.abs(raw_mix))) if len(raw_mix) else 0.0
         if peak > 0.95:
             raw_mix = (raw_mix / peak) * 0.92
 
-        # Final studio mastering limiter + LUFS match
+        # Final studio LUFS match + peak-gated -1.0 dBFS ceiling (no Pedalboard makeup-gain overshoot)
         master = _unwrap_audio(_match_lufs(_to_channels_first(raw_mix), sr, target_lufs=target_lufs, max_gain_db=10.0))
-        master_board = Pedalboard([Limiter(threshold_db=-1.0, release_ms=80.0)])
-        master = _unwrap_audio(_apply_board(_to_channels_first(master), sr, master_board))
+        m_peak = float(np.max(np.abs(master))) if len(master) else 0.0
+        ceiling_lin = 0.8912509  # -1.0 dBFS
+        if m_peak > ceiling_lin:
+            ceiling_board = Pedalboard(
+                [
+                    Gain(gain_db=0.9),
+                    Limiter(threshold_db=-0.1, release_ms=80.0),
+                    Gain(gain_db=-1.0),
+                ]
+            )
+            master = _unwrap_audio(_apply_board(_to_channels_first(master), sr, ceiling_board))
+            post_peak = float(np.max(np.abs(master))) if len(master) else 0.0
+            if post_peak > ceiling_lin:
+                master = (master * (ceiling_lin / post_peak)).astype(np.float32)
 
         base_slug = strip_version_suffix(req.slug or _safe_slug(req.title))
         ver_num, ver_dir = _allocate_next_version_dir(self.output_dir, base_slug)
@@ -593,8 +700,15 @@ class MultiVocalMashupService:
 
         raw_wav = ver_dir / f"{base_slug}_v{ver_num}_raw.wav"
         master_wav = ver_dir / f"{base_slug}_v{ver_num}_master.wav"
-        sf.write(str(raw_wav), raw_mix, sr, subtype="PCM_16")
-        sf.write(str(master_wav), master, sr, subtype="PCM_16")
+        sf.write(str(raw_wav), raw_mix, sr, subtype="PCM_24")
+        sf.write(str(master_wav), master, sr, subtype="PCM_24")
+
+        stems_dir = ver_dir / "stems"
+        stems_dir.mkdir(parents=True, exist_ok=True)
+        vocal_bus_wav = stems_dir / "vocal_bus.wav"
+        backing_bus_wav = stems_dir / "backing_bus.wav"
+        sf.write(str(vocal_bus_wav), vocal_bus, sr, subtype="PCM_24")
+        sf.write(str(backing_bus_wav), backing_bus, sr, subtype="PCM_24")
 
         mp3_path = ver_dir / f"{base_slug}_v{ver_num}.mp3"
         mp3_str = ""
@@ -629,7 +743,7 @@ class MultiVocalMashupService:
             "key": master_key,
             "target_lufs": target_lufs,
             "lang": plan["language"],
-            "voice_type": "duet" if len(vocal_clips) > 1 else "male",
+            "voice_type": "duet" if len(all_vocal_clips) > 1 else "male",
             "video_mode": plan["default_video_mode"],
             "cover_path": req.cover_path,
             "prompt": style_spec.acestep_tags if style_spec else plan["style_label"],
@@ -706,6 +820,10 @@ class MultiVocalMashupService:
                 "master_wav": str(master_wav.resolve()),
                 "mp3": mp3_str,
                 "duration_sec": duration_sec,
+                "stems": {
+                    "vocal_bus": str(vocal_bus_wav.resolve()),
+                    "backing_bus": str(backing_bus_wav.resolve()),
+                },
             },
             "created_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import logging
@@ -36,7 +37,15 @@ class RemixController:
         client = AceStepClient(req.acestep_url)
         models = client.require_healthy()
         has_base = any("base" in m.lower() for m in models)
-        preset = REMIX_PRESETS[req.style]
+        from studio.orchestrator.style_utils import normalize_style
+
+        resolved_style, _ = normalize_style(
+            req.style,
+            valid_styles=tuple(REMIX_PRESETS.keys()),
+            mode="remix",
+            default="acoustic",
+        )
+        preset = REMIX_PRESETS[resolved_style]
 
         step2_prompt = req.prompt or preset["step2_prompt"]
         step3_prompt = req.mix_prompt or preset["step3_prompt"]
@@ -46,7 +55,12 @@ class RemixController:
             if req.cover_strength is not None
             else preset["cover_strength"]
         )
-        tag = req.tag or f"{req.style}_{'base' if has_base else 'turbo'}"
+        target_lufs = (
+            req.target_lufs
+            if getattr(req, "target_lufs", None) is not None
+            else float(preset.get("target_lufs", -14.0))
+        )
+        tag = req.tag or f"{resolved_style}_{'base' if has_base else 'turbo'}"
         steps = req.steps or (24 if has_base else 8)
         resolved_genre = req.metadata.genre or preset.get("genre", "Remix")
         seo_package = None
@@ -82,10 +96,30 @@ class RemixController:
             step2_dir = step1_dir / (
                 "step2_instruments" if tag == "default" else f"step2_{tag}"
             )
-            if (
-                req.force_step2
-                or not (step2_dir / "step2_instruments_report.json").exists()
-            ):
+            fp_payload = json.dumps(
+                {
+                    "style": resolved_style,
+                    "step2_prompt": step2_prompt,
+                    "instruments": instruments,
+                    "cover_strength": round(float(cover_strength), 4),
+                    "engine": engine,
+                    "steps": int(steps),
+                    "reference": str(req.reference.resolve()) if req.reference else "",
+                    "lang": (req.lang or "").lower(),
+                },
+                sort_keys=True,
+            )
+            cache_fingerprint = hashlib.sha256(fp_payload.encode("utf-8")).hexdigest()[:16]
+            report_path = step2_dir / "step2_instruments_report.json"
+            cache_valid = False
+            if report_path.exists() and not req.force_step2:
+                try:
+                    cached_rep = json.loads(report_path.read_text(encoding="utf-8"))
+                    cache_valid = cached_rep.get("cache_fingerprint") == cache_fingerprint
+                except Exception:
+                    cache_valid = False
+
+            if req.force_step2 or not cache_valid:
                 sig = inspect.signature(run_step2).parameters
                 s2_kwargs = {
                     "step1_dir": step1_dir,
@@ -103,6 +137,8 @@ class RemixController:
                     "steps": steps,
                     "ollama_model": req.ollama_model,
                     "use_llm": req.use_llm,
+                    "vocal_language": req.lang,
+                    "cache_fingerprint": cache_fingerprint,
                 }
                 run_step2(**{k: v for k, v in s2_kwargs.items() if k in sig})
             else:
@@ -113,31 +149,35 @@ class RemixController:
             assert track_artifacts.track_dir is not None
             out_name = f"{track_artifacts.track_dir.name}_master"
 
-            exported = run_step3(
-                step1_dir=step1_dir,
-                step2_dir=step2_dir,
-                user_prompt=step3_prompt,
-                drums_override=req.drums_from,
-                bass_override=req.bass_from,
-                chords_override=req.chords_from,
-                enable_sync=req.enable_sync,
-                output_dir=track_artifacts.track_dir,
-                output_name=out_name,
-                ollama_model=req.ollama_model,
-                use_llm=req.use_llm,
-                export_wav=req.export_wav,
-                mp3_bitrate=req.bitrate,
-                cover=req.metadata.cover_path,
-                title=req.metadata.title,
-                artist=req.metadata.artist,
-                album=req.metadata.album,
-                genre=resolved_genre,
-                comment=req.metadata.comment,
-                clean_ai_artifacts=req.clean_ai_artifacts,
-                de_hiss_cutoff=float(
+            s3_sig = inspect.signature(run_step3).parameters
+            s3_kwargs = {
+                "step1_dir": step1_dir,
+                "step2_dir": step2_dir,
+                "user_prompt": step3_prompt,
+                "drums_override": req.drums_from,
+                "bass_override": req.bass_from,
+                "chords_override": req.chords_from,
+                "enable_sync": req.enable_sync,
+                "output_dir": track_artifacts.track_dir,
+                "output_name": out_name,
+                "ollama_model": req.ollama_model,
+                "use_llm": req.use_llm,
+                "export_wav": req.export_wav,
+                "export_stems": bool(getattr(req, "export_stems", False)),
+                "mp3_bitrate": req.bitrate,
+                "cover": req.metadata.cover_path,
+                "title": req.metadata.title,
+                "artist": req.metadata.artist,
+                "album": req.metadata.album,
+                "genre": resolved_genre,
+                "comment": req.metadata.comment,
+                "clean_ai_artifacts": req.clean_ai_artifacts,
+                "de_hiss_cutoff": float(
                     preset.get("de_hiss_cutoff", DEFAULT_DEHISS_CUTOFF_HZ)
                 ),
-            )
+                "target_lufs": float(target_lufs),
+            }
+            exported = run_step3(**{k: v for k, v in s3_kwargs.items() if k in s3_sig})
 
             track_artifacts.mp3 = Path(exported["mp3"]) if exported.get("mp3") else None
             track_artifacts.wav = Path(exported["wav"]) if exported.get("wav") else None
@@ -153,9 +193,15 @@ class RemixController:
                 out_path=track_artifacts.video_path(req.video.mode, req.video.vertical),
             )
 
-            lyrics_text = str(
-                vocal_map.get("lyrics") or vocal_map.get("transcript") or ""
-            )
+            raw_lyrics = vocal_map.get("lyrics")
+            if isinstance(raw_lyrics, list):
+                lyrics_text = "\n".join(
+                    str(item.get("text", "")).strip()
+                    for item in raw_lyrics
+                    if isinstance(item, dict) and item.get("text")
+                )
+            else:
+                lyrics_text = str(raw_lyrics or vocal_map.get("transcript") or "")
             duration_val = float(
                 vocal_map.get("duration_sec")
                 or vocal_map.get("duration")
@@ -169,7 +215,7 @@ class RemixController:
                 master_mp3_path=track_artifacts.mp3,
                 video_path=track_artifacts.video,
                 genre=resolved_genre,
-                subgenre=req.style,
+                subgenre=resolved_style,
                 mood=str(preset.get("mood", "High Energy")),
                 use_case=str(preset.get("use_case", "Workout & Drive")),
                 language=req.lang or str(vocal_map.get("language") or "English"),
@@ -178,7 +224,7 @@ class RemixController:
                 is_ai_generated=True,
                 lyrics_text=lyrics_text,
                 extra_meta={
-                    "style": req.style,
+                    "style": resolved_style,
                     "input_path": str(req.input_path),
                     "step1_dir": str(step1_dir),
                     "step2_dir": str(step2_dir),
@@ -207,7 +253,8 @@ class RemixController:
         track_artifacts.write_manifest(
             {
                 "workflow": "remix",
-                "style": req.style,
+                "style": resolved_style,
+                "target_lufs": float(target_lufs),
                 "input_path": str(req.input_path),
                 "step1_dir": str(step1_dir),
                 "step2_dir": str(step2_dir),

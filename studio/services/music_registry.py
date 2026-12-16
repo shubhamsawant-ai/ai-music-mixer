@@ -85,6 +85,14 @@ BUILTIN_LANGUAGES: List[LanguageSpec] = [
         seo_hashtags=["#Punglish", "#PunjabiTrap", "#DesiBass"],
     ),
     LanguageSpec(
+        code="bho",
+        label="Bhojpuri",
+        acestep_lang="hi",
+        script_hint="Romanized Bhojpuri with strong rhythmic delivery.",
+        seo_keywords=["bhojpuri remix", "bhojpuri mashup", "desi hip hop"],
+        seo_hashtags=["#BhojpuriRemix", "#BhojpuriMashup"],
+    ),
+    LanguageSpec(
         code="ta",
         label="Tamil",
         acestep_lang="hi",

@@ -65,6 +65,7 @@ _LANG_KEYWORDS: List[Tuple[str, str]] = [
     ("punglish", "punglish"),
     ("punjabi", "pa"),
     ("hindi", "hi"),
+    ("bhojpuri", "bho"),
     ("tamil", "ta"),
     ("telugu", "te"),
     ("marathi", "mr"),
