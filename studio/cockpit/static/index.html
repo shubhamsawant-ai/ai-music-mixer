@@ -1,0 +1,861 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MFX Studio Cockpit</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+    <link rel="stylesheet" href="/static/css/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span>MFX Studio Cockpit</span>
+        <span class="tag">LangGraph + MVC</span>
+      </div>
+      <div class="health-bar">
+        <div class="pill">
+          <span id="aceDot" class="dot"></span
+          ><span id="aceText">ACE-Step: checking...</span>
+        </div>
+
+        <!-- Live AI Provider & Model Switcher -->
+        <div class="pill llm-switcher">
+          <span id="llmDot" class="dot"></span>
+          <select id="llmProviderSelect" title="Select AI Provider">
+            <option value="ollama">Local (Ollama)</option>
+            <option value="gemini">Cloud (Gemini)</option>
+            <option value="none">Offline</option>
+          </select>
+          <select id="llmModelSelect" title="Select AI Model"></select>
+          <button
+            id="refreshModelsBtn"
+            type="button"
+            class="icon-btn"
+            title="Reload Ollama & Gemini models"
+          >
+            ↻
+          </button>
+        </div>
+
+        <div class="pill">Threads: <strong id="threadCount">0</strong></div>
+        <button id="refreshBtn" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <!-- Shared selectable studio option datalists (pick from list or type custom) -->
+    <datalist id="stylePresetsList"></datalist>
+    <datalist id="musicalKeysList"></datalist>
+    <datalist id="coverImagesList"></datalist>
+    <input
+      id="coverFileInput"
+      type="file"
+      accept="image/png,image/jpeg,image/webp"
+      class="hidden"
+    />
+
+    <div class="layout">
+      <aside>
+        <div class="card">
+          <h2>New Production Run</h2>
+          <form id="launchForm">
+            <div class="field">
+              <label for="userIntent">Mood / Track Concept</label>
+              <textarea
+                id="userIntent"
+                placeholder="e.g. Fast Om Mangalam shamanic psytrance phonk, 148 BPM"
+                required
+              ></textarea>
+            </div>
+            <div class="field">
+              <label for="referenceQuery"
+                >Trend / Reference Search (optional)</label
+              >
+              <input
+                id="referenceQuery"
+                type="text"
+                placeholder="e.g. Sanatani phonk konnakol bass"
+              />
+            </div>
+            <div class="row">
+              <div class="field">
+                <label for="runMode">Workflow</label>
+                <select id="runMode">
+                  <option value="create">Create (Original)</option>
+                  <option value="remix">Remix (Input Audio)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="runCategory">Category / Goal</label>
+                <select id="runCategory">
+                  <option value="">Auto-Detect</option>
+                </select>
+              </div>
+              <div class="field" id="inputAudioWrap" style="display: none">
+                <label for="inputAudioPath">Input Path</label>
+                <input
+                  id="inputAudioPath"
+                  type="text"
+                  placeholder="input/song.mp3"
+                />
+              </div>
+            </div>
+
+            <div class="btn-row" style="margin-bottom: 10px">
+              <button id="suggestFieldsBtn" type="button" style="width: 100%">
+                ✨ AI Suggest Fields &amp; Lyrics
+              </button>
+            </div>
+
+            <details id="overrideDrawer" class="assist-box">
+              <summary>Customize Fields Before Launch (Optional)</summary>
+              <div class="assist-body">
+                <div class="row">
+                  <div class="field">
+                    <label>Title</label
+                    ><input id="ovTitle" type="text" placeholder="Auto" />
+                  </div>
+                  <div class="field">
+                    <label>Style Preset</label
+                    ><input
+                      id="ovStyle"
+                      type="text"
+                      list="stylePresetsList"
+                      placeholder="Select or type..."
+                    />
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="field">
+                    <label>BPM</label
+                    ><input
+                      id="ovBpm"
+                      type="number"
+                      min="60"
+                      max="220"
+                      placeholder="148"
+                    />
+                  </div>
+                  <div class="field">
+                    <label>Duration (sec)</label
+                    ><input
+                      id="ovDuration"
+                      type="number"
+                      min="30"
+                      max="300"
+                      placeholder="135"
+                    />
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Key</label
+                  ><input
+                    id="ovKey"
+                    type="text"
+                    list="musicalKeysList"
+                    placeholder="Select or type..."
+                  />
+                </div>
+                <div class="field">
+                  <label
+                    >Cover Image (pick from cover_image/ or paste path)</label
+                  >
+                  <div class="cover-field-row">
+                    <input
+                      id="ovCoverPath"
+                      type="text"
+                      placeholder="Auto from cover_image/ or path..."
+                    />
+                    <button
+                      type="button"
+                      class="upload-cover-btn"
+                      data-cover-target="ovCoverPath"
+                      title="Upload image to cover_image/"
+                    >
+                      Upload
+                    </button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>YouTube Thumbnail Filename (from cover_image/)</label>
+                  <div class="cover-field-row">
+                    <input
+                      id="ovThumbPath"
+                      type="text"
+                      placeholder="Filename in cover_image/ (e.g. gym_thumb.png)"
+                    />
+                    <button
+                      type="button"
+                      class="upload-cover-btn"
+                      data-cover-target="ovThumbPath"
+                      title="Upload thumbnail to cover_image/"
+                    >
+                      Upload
+                    </button>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="field">
+                    <label>Lang</label>
+                    <select id="ovLang">
+                      <option value="">Auto</option>
+                      <option value="en">en</option>
+                      <option value="hi">hi</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label>Voice Type</label>
+                    <select id="ovVoiceType">
+                      <option value="">Auto</option>
+                      <option value="male">male</option>
+                      <option value="female">female</option>
+                      <option value="duet">duet</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Video Mode</label
+                  ><select id="ovVideoMode"></select>
+                </div>
+                <div class="field">
+                  <label>Voice (--voice)</label
+                  ><input id="ovVoice" type="text" placeholder="Auto" />
+                </div>
+                <div class="field">
+                  <label>Prompt (--prompt)</label
+                  ><textarea
+                    id="ovPrompt"
+                    rows="2"
+                    placeholder="Auto"
+                  ></textarea>
+                </div>
+                <div class="field">
+                  <label>Lyrics (lyrics/&lt;slug&gt;.txt)</label>
+                  <div class="btn-row" style="margin-bottom: 5px">
+                    <button id="ovLyricsBtn" type="button">
+                      ✨ AI Create Lyrics
+                    </button>
+                  </div>
+                  <div id="ovHookChips" class="hook-chips"></div>
+                  <textarea
+                    id="ovLyrics"
+                    rows="4"
+                    placeholder="Click AI Create Lyrics or type your own"
+                  ></textarea>
+                </div>
+              </div>
+
+              <div id="ovCoverPreviewWrap" class="cover-preview-bottom hidden">
+                <div class="cpb-head">
+                  <span
+                    >Selected Cover Preview: <code id="ovCoverCaption"></code
+                  ></span>
+                  <button
+                    type="button"
+                    class="clear-cover-btn"
+                    data-cover-clear="ovCoverPath"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <img
+                  id="ovCoverPreview"
+                  class="cover-thumb-full"
+                  alt="Selected Cover Preview"
+                />
+              </div>
+              <div id="ovThumbPreviewWrap" class="cover-preview-bottom hidden">
+                <div class="cpb-head">
+                  <span
+                    >YouTube Thumbnail (16:9): <code id="ovThumbCaption"></code
+                  ></span>
+                  <button
+                    type="button"
+                    class="clear-cover-btn"
+                    data-cover-clear="ovThumbPath"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <img
+                  id="ovThumbPreview"
+                  class="cover-thumb-full"
+                  alt="YouTube Thumbnail Preview"
+                />
+              </div>
+            </details>
+
+            <label class="check-inline">
+              <input id="pauseAfterRender" type="checkbox" checked />
+              <span
+                >Post-Approval Gate (Audition &amp; AI Fix Suggestions)</span
+              >
+            </label>
+            <label class="check-inline">
+              <input id="autoApprove" type="checkbox" />
+              <span>Auto-Approve All (skip Pre &amp; Post pauses)</span>
+            </label>
+            <button
+              id="launchBtn"
+              class="primary"
+              type="submit"
+              style="width: 100%"
+            >
+              Launch Orchestrator
+            </button>
+          </form>
+        </div>
+
+        <div
+          class="card"
+          style="flex: 1; display: flex; flex-direction: column"
+        >
+          <h2>Runs &amp; History</h2>
+          <label class="check-inline" style="margin-bottom: 8px">
+            <input id="deleteFromDir" type="checkbox" checked />
+            <span>Also remove track directory (output/&lt;slug&gt;)</span>
+          </label>
+          <div id="runList" class="run-list">
+            <div style="color: var(--muted); font-size: 12px">No runs yet.</div>
+          </div>
+        </div>
+      </aside>
+
+      <main>
+        <div id="emptyState" class="card">
+          <h2>Ready for Production</h2>
+          <p style="margin: 0; color: var(--muted); font-size: 13px">
+            Switch between <strong>Local Ollama</strong> and
+            <strong>Gemini Cloud</strong> in the top bar anytime, draft specs
+            with AI on the left, or click any past track in
+            <strong>Runs &amp; History</strong> to edit fields and re-generate
+            v2 takes.
+          </p>
+        </div>
+
+        <div
+          id="runWorkspace"
+          class="hidden"
+          style="display: flex; flex-direction: column; gap: 16px"
+        >
+          <!-- Pipeline Header -->
+          <div class="card">
+            <h2>
+              <span id="activeHeader">Run</span>
+              <span id="activeBadge" class="badge">idle</span>
+            </h2>
+            <div
+              id="lineageNote"
+              class="hidden"
+              style="font-size: 11px; color: var(--muted); margin: -6px 0 8px"
+            ></div>
+            <div id="pipelineSteps" class="pipeline"></div>
+            <div id="errorBanner" class="hidden error-banner"></div>
+          </div>
+
+          <!-- Post-Approval AI Suggestions Panel -->
+          <div id="postApprovalCard" class="card post-gate-banner hidden">
+            <h2>
+              <span>Post-Render Approval &amp; AI Suggestions</span>
+              <span class="badge awaiting_hitl"
+                >Audition Audio → Pick Action</span
+              >
+            </h2>
+            <p style="margin: 0 0 8px; font-size: 12px; color: var(--muted)">
+              Listen to the rendered master audio below. Click any AI suggestion
+              card to patch the Spec &amp; Lyrics editor, then either
+              <strong>Re-Render Audio with Tweaks</strong> or
+              <strong>Approve &amp; Finalize (Video + SEO)</strong>.
+            </p>
+            <div id="postSuggestionsGrid" class="suggestion-grid"></div>
+            <div class="btn-row">
+              <button id="postApproveBtn" class="ok" type="button">
+                Approve &amp; Finalize (Video + SEO)
+              </button>
+              <button id="postRerenderBtn" class="primary" type="button">
+                Re-Render Audio with Tweaks
+              </button>
+              <button id="postCancelBtn" class="danger" type="button">
+                Cancel Run
+              </button>
+            </div>
+          </div>
+
+          <!-- Always-Editable TrackSpec & AI Lyrics Editor + Re-Generate Controls -->
+          <div id="specCard" class="card">
+            <h2>
+              <span>
+                TrackSpec &amp; Lyrics
+                <span id="hitlTag" class="badge awaiting_hitl hidden"
+                  >HITL Pause — Editable</span
+                >
+                <span id="historyEditTag" class="badge completed hidden"
+                  >Editable for Re-Generate</span
+                >
+              </span>
+              <span
+                id="retryCounter"
+                style="font-family: var(--mono); font-size: 11px"
+              ></span>
+            </h2>
+            <div class="row">
+              <div class="field">
+                <label>Title</label><input id="specTitle" type="text" />
+              </div>
+              <div class="field">
+                <label>Slug</label><input id="specSlug" type="text" readonly />
+              </div>
+              <div class="field">
+                <label>Style Preset</label
+                ><input
+                  id="specStyle"
+                  type="text"
+                  list="stylePresetsList"
+                  placeholder="Select or type..."
+                />
+              </div>
+              <div class="field">
+                <label>BPM</label
+                ><input id="specBpm" type="number" min="60" max="220" />
+              </div>
+              <div class="field">
+                <label>Duration (sec)</label
+                ><input id="specDuration" type="number" min="30" max="300" />
+              </div>
+            </div>
+            <div class="row">
+              <div class="field">
+                <label>Key</label
+                ><input
+                  id="specKey"
+                  type="text"
+                  list="musicalKeysList"
+                  placeholder="Select or type..."
+                />
+              </div>
+              <div class="field">
+                <label>Target LUFS</label
+                ><input
+                  id="specTargetLufs"
+                  type="number"
+                  step="0.5"
+                  min="-24"
+                  max="-5"
+                  placeholder="-8.0"
+                />
+              </div>
+              <div class="field">
+                <label>Language</label>
+                <select id="specLang">
+                  <option value="en">en</option>
+                  <option value="hi">hi</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Voice Type</label>
+                <select id="specVoiceType">
+                  <option value="male">male</option>
+                  <option value="female">female</option>
+                  <option value="duet">duet</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Video Mode</label
+                ><select id="specVideoMode"></select>
+              </div>
+            </div>
+            <div class="field">
+              <label>Voice Description (--voice)</label
+              ><input id="specVoice" type="text" />
+            </div>
+            <div class="field">
+              <label>Music Prompt (--prompt)</label
+              ><textarea id="specPrompt" rows="3"></textarea>
+            </div>
+            <div class="field">
+              <label
+                >Lyrics &amp; Section Arrangement
+                (lyrics/&lt;slug&gt;.txt)</label
+              >
+              <div id="specLyricsAssistBar" class="lyrics-assist-bar">
+                <input
+                  id="lyricsInstruction"
+                  type="text"
+                  placeholder="AI lyrics tweak (e.g. faster rhythm, Hinglish hook, darker mood)"
+                />
+                <button id="specAiLyricsBtn" type="button">
+                  ✨ AI Create / Refine Lyrics
+                </button>
+              </div>
+              <div id="specHookChips" class="hook-chips"></div>
+              <textarea id="specLyrics" rows="7"></textarea>
+            </div>
+
+            <!-- Pre-Approval HITL Buttons -->
+            <div
+              id="hitlActions"
+              class="btn-row hidden"
+              style="margin-top: 8px"
+            >
+              <button id="approveBtn" class="ok" type="button">
+                Approve &amp; Render Audio
+              </button>
+              <button id="saveEditBtn" class="primary" type="button">
+                Save Edits &amp; Render
+              </button>
+              <button id="cancelRunBtn" class="danger" type="button">
+                Cancel Run
+              </button>
+            </div>
+
+            <!-- History / Completed Run Re-Generate Bar -->
+            <div id="regenBar" class="regen-bar hidden">
+              <div class="regen-head">
+                <strong>Re-Generate / Iterate from This Track</strong>
+                <div class="regen-toggles">
+                  <label class="check-inline" style="margin: 0">
+                    <input id="regenNewVersion" type="checkbox" checked />
+                    <span>New version slug (_v2, _v3)</span>
+                  </label>
+                  <label class="check-inline" style="margin: 0">
+                    <input id="regenPauseAfter" type="checkbox" checked />
+                    <span>Post-Approval pause</span>
+                  </label>
+                </div>
+              </div>
+              <div class="field" style="margin: 8px 0">
+                <input
+                  id="regenInstruction"
+                  type="text"
+                  placeholder="Optional AI direction for Re-Draft / Full Re-Generate (e.g. punchier drop, switch to Hinglish)"
+                />
+              </div>
+              <div class="btn-row">
+                <button id="regenAudioBtn" class="primary" type="button">
+                  ↻ Re-Generate Audio (Use Edited Fields)
+                </button>
+                <button id="regenSpecBtn" class="ok" type="button">
+                  ✨ Re-Draft Spec &amp; Lyrics (Current AI)
+                </button>
+                <button id="regenFullBtn" type="button">
+                  🚀 Full Re-Generate (Trend + AI + Audio)
+                </button>
+                <button id="loadComposerBtn" type="button">
+                  ↙ Load into Launch Form
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="card">
+              <h3><span>Librosa DSP Audio Metrics</span></h3>
+              <div id="audioMetricsGrid" class="metric-grid">
+                <div style="color: var(--muted); font-size: 12px">
+                  Audio metrics populate after render.
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- Judge Verdicts & Audio Metrics -->
+          <div class="row">
+            <div class="card">
+              <h3>
+                <span>Pre-Render &amp; Post-Render Judge</span>
+                <div class="judge-toolbar">
+                  <select
+                    id="judgeCategorySelect"
+                    title="Target music category for AI fixes &amp; build plan"
+                  >
+                    <option value="">Auto Category</option>
+                  </select>
+                </div>
+              </h3>
+                            <div id="judgeVersionBar" class="post-sync-bar hidden">
+                <div class="version-pills" id="judgeVersionPills">
+                  <span class="ver-label">Versions:</span>
+                  <span class="ver-pill active">v1</span>
+                </div>
+                <div class="btn-row" style="margin: 0">
+                  <button id="judgeSyncBtn" type="button">
+                    ↻ Sync &amp; Judge
+                  </button>
+                </div>
+              </div>
+<div class="metric-grid" style="margin-bottom: 10px">
+                <div class="metric">
+                  <div class="k">Pre-Judge Score</div>
+                  <div class="v" id="preScore">—</div>
+                </div>
+                <div class="metric">
+                  <div class="k">Post-Judge Score</div>
+                  <div class="v" id="postScore">—</div>
+                </div>
+                <div class="metric">
+                  <div class="k">Trend BPM Target</div>
+                  <div class="v" id="trendBpm">—</div>
+                </div>
+              </div>
+              <div
+                id="trendSummary"
+                style="font-size: 12px; color: var(--muted); margin-bottom: 8px"
+              ></div>
+              <div id="judgeIssuesBox"></div>
+              <div class="btn-row" style="margin-top: 8px">
+                <button id="judgeFixBtn" type="button" class="primary">
+                  ✨ AI Fix &amp; Build Plan
+                </button>
+              </div>
+              <!-- AI Fix Suggestions & Category Script/Music Build Steps -->
+              <div id="judgeAiPlanWrap" class="judge-ai-wrap hidden">
+                <div
+                  id="judgeRelatabilityNote"
+                  class="judge-relatability"
+                ></div>
+                <div id="judgeFixesBox" class="suggestion-grid"></div>
+                <div class="build-steps-head">
+                  <strong
+                    >Script &amp; Music Build Steps (<span
+                      id="buildStepsCatLabel"
+                      >Category</span
+                    >)</strong
+                  >
+                  <button id="applyScriptPlanBtn" type="button">
+                    Apply Script to Lyrics
+                  </button>
+                </div>
+                <div id="categoryBuildStepsBox" class="build-steps-list"></div>
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="card">
+              <h3><span>Visualizer &amp; Shorts Re-Renderer</span></h3>
+              <p style="margin: 0 0 10px; font-size: 12px; color: var(--muted)">
+                Re-render another visualizer or a 9:16 YouTube Shorts vertical
+                cut directly from the approved master WAV.
+              </p>
+              <div class="row">
+                <div class="field">
+                  <label>Visualizer Mode</label
+                  ><select id="vizModeSelect"></select>
+                </div>
+                <div class="field">
+                  <label>FPS</label
+                  ><input
+                    id="vizFps"
+                    type="number"
+                    value="30"
+                    min="15"
+                    max="60"
+                  />
+                </div>
+                <div class="field">
+                  <label>Duration (sec)</label
+                  ><input
+                    id="vizDuration"
+                    type="number"
+                    min="5"
+                    max="300"
+                    placeholder="Full"
+                  />
+                </div>
+              </div>
+              <div class="thumb-gen-box">
+                <div class="row">
+                  <div class="field">
+                    <label>Hook Title</label>
+                    <input
+                      id="thumbHookTitle"
+                      type="text"
+                      placeholder="THE HARDEST GYM MUSIC"
+                    />
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="field">
+                    <label>Soft Info Badge</label>
+                    <input
+                      id="thumbSoftSub"
+                      type="text"
+                      placeholder="HEAVY WORKOUT MOTIVATION"
+                    />
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="field">
+                    <label>Accent Tag</label>
+                    <input
+                      id="thumbAccentTag"
+                      type="text"
+                      placeholder="BASS BOOSTED"
+                    />
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="field">
+                    <label>Output Filename</label>
+                    <input
+                      id="thumbOutFilename"
+                      type="text"
+                      placeholder="gym_thumb.png"
+                    />
+                  </div>
+                </div>
+                <div class="tgb-head">
+                  <span class="tgb-title"
+                    >YouTube Thumbnail Generator (16:9 · saved to
+                    cover_image/)</span
+                  >
+                </div>
+                <div class="thumb-gen-btn-row">
+                  <button id="genThumbBtn" type="button" class="primary">
+                    Generate 16:9 Thumbnail
+                  </button>
+                </div>
+              </div>
+              <div class="field viz-cover-field">
+                <label>Cover Image Filename (from cover_image/)</label>
+                <div class="cover-field-row">
+                  <input
+                    id="vizCoverPath"
+                    type="text"
+                    placeholder="Filename in cover_image/ (e.g. gym_cover.png)"
+                  />
+                  <button
+                    type="button"
+                    class="upload-cover-btn"
+                    data-cover-target="vizCoverPath"
+                    title="Upload image to cover_image/"
+                  >
+                    Upload
+                  </button>
+                </div>
+              </div>
+              <label class="check-inline">
+                <input id="vizVertical" type="checkbox" />
+                <span>9:16 Vertical YouTube Shorts (--vertical)</span>
+              </label>
+              <button id="renderVizBtn" class="primary" type="button">
+                Render Visualizer MP4
+              </button>
+
+              <div class="viz-previews-row">
+                <div
+                  id="vizCoverPreviewWrap"
+                  class="cover-preview-bottom hidden"
+                >
+                  <div class="cpb-head">
+                    <span>Cover Image: <code id="vizCoverCaption"></code></span>
+                    <button
+                      type="button"
+                      class="clear-cover-btn"
+                      data-cover-clear="vizCoverPath"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <img
+                    id="vizCoverPreview"
+                    class="cover-thumb-full"
+                    alt="Cover Image Preview"
+                  />
+                </div>
+                <div
+                  id="vizThumbPreviewWrap"
+                  class="cover-preview-bottom hidden"
+                >
+                  <div class="cpb-head">
+                    <span
+                      >YouTube Thumbnail (16:9):
+                      <code id="vizThumbCaption"></code
+                    ></span>
+                    <button
+                      type="button"
+                      class="clear-cover-btn"
+                      data-cover-clear="thumbOutFilename"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <img
+                    id="vizThumbPreview"
+                    class="cover-thumb-full"
+                    alt="YouTube Thumbnail Preview"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- Media A/B Player & Visualizer Re-Renderer -->
+          <div class="row-wrap">
+            <div class="card">
+              <h3><span>Studio A/B Audio &amp; Video Preview</span></h3>
+              <div class="row-2">
+                <div class="card">
+                  <div id="masterPlayerWrap" class="field hidden">
+                    <label>Mastered Audio (_master.wav)</label>
+                    <audio id="masterAudio" controls></audio>
+                  </div>
+                  <div id="rawPlayerWrap" class="field hidden">
+                    <label>Raw AI Output (_raw.wav)</label>
+                    <audio id="rawAudio" controls></audio>
+                  </div>
+                  <div
+                    id="noMediaNote"
+                    style="color: var(--muted); font-size: 12px"
+                  >
+                    Media players activate once audio/video artifacts are
+                    rendered.
+                  </div>
+                </div>
+                <div class="card">
+                  <div id="videoPlayerWrap" class="field hidden">
+                    <label>Rendered Visualizer (.mp4)</label>
+                    <video id="videoPreview" controls></video>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Release & SEO Kit -->
+          <div class="card">
+            <h3>
+              <span>YouTube Release &amp; SEO Kit</span>
+              <div class="btn-row">
+                <button id="copyTitleBtn" type="button">Copy Title</button>
+                <button id="copyDescBtn" type="button">Copy Description</button>
+                <button id="copyTagsBtn" type="button">Copy Tags</button>
+              </div>
+            </h3>
+            <div class="field">
+              <label>Primary Title</label
+              ><input id="seoTitle" type="text" readonly />
+            </div>
+            <div class="field">
+              <label>Description</label
+              ><textarea id="seoDesc" rows="5" readonly></textarea>
+            </div>
+            <div class="field">
+              <label>Tags</label><input id="seoTags" type="text" readonly />
+            </div>
+            <div style="font-size: 11px; color: var(--muted)">
+              Checklist: Category = <strong>Music</strong> · AI Disclosure
+              (Attributes → AI use) = <strong>Yes</strong> · Upload as
+              <strong>Unlisted</strong> first until Checks pass.
+            </div>
+          </div>
+
+          <!-- Live SSE Event Stream -->
+          <div class="card">
+            <h3><span>Live Orchestrator Stream</span></h3>
+            <div id="eventLog" class="event-log">Waiting for events...</div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+    <script src="/static/js/cockpit.js"></script>
+  </body>
+</html>

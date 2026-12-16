@@ -1,6 +1,44 @@
+# Local environment and secrets
 .env
-.venv
-.DS_Store
-
+.env.*
 .venv/
-*.pyc
+venv/
+
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Frontend dependencies and build artifacts
+node_modules/
+studio/cockpit/web/dist/
+studio/cockpit/static/dist/
+
+# Runtime databases, caches, and generated media
+.model_cache/
+data/
+output/
+
+# Local uploads and source audio samples
+input/
+reference/
+vocal/
+lyrics/
+cover_image/
+
+# SQLite runtime files
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# macOS metadata
+.DS_Store
+**/.DS_Store
+
+node_modules/
+input/
