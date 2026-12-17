@@ -71,9 +71,7 @@ class TrackArtifacts:
     manifest: Optional[Path] = None
 
     @classmethod
-    def for_track(
-        cls, output_root: Path, name: str, create_dir: bool = True
-    ) -> "TrackArtifacts":
+    def for_track(cls, output_root: Path, name: str, create_dir: bool = True) -> "TrackArtifacts":
         """Single source of truth for output/<name>/ artifact routing."""
         root = Path(output_root)
         clean_name = _sanitize_track_name(name)
@@ -95,9 +93,7 @@ class TrackArtifacts:
         return self.track_dir / f"{self.track_dir.name}_{suffix}.mp4"
 
     @classmethod
-    def resolve_track_dir(
-        cls, output_root: Path, audio_path: Path, create_dir: bool = True
-    ) -> Path:
+    def resolve_track_dir(cls, output_root: Path, audio_path: Path, create_dir: bool = True) -> Path:
         """
         Resolves the target output/<name>/ directory for an existing audio file:
         - If audio is already nested inside output/<name>/, keep it right there.
@@ -137,9 +133,7 @@ class TrackArtifacts:
                 "video": str(self.video) if self.video else None,
             },
         }
-        self.manifest.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        self.manifest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         return self.manifest
 
 

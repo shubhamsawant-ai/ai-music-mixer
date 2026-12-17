@@ -13,7 +13,7 @@ from studio.config.settings import DEFAULT_DEHISS_CUTOFF_HZ, DEFAULT_VOCAL_ROOT
 from studio.models.requests import RemixTrackRequest
 from studio.models.track import RetentionSignals, SeoInputContext, TrackArtifacts
 from studio.services.acestep_client import AceStepClient
-from studio.services.seo_service import SeoService
+from studio.services.release_seo_service import SeoService
 from studio.utils.system import keep_mac_awake, validate_cover_for_video
 
 logger = logging.getLogger("studio.controllers.remix")
@@ -28,16 +28,16 @@ class RemixController:
     def execute(self, req: RemixTrackRequest) -> TrackArtifacts:
         validate_cover_for_video(req.video.enabled, req.metadata.cover_path)
 
-        from studio.pipeline.step1_vocal_studio import run_step1
-        from studio.pipeline.step2_instruments import run_step2
-        from studio.pipeline.step3_producer_mix import run_step3
-        from studio.services.visualizer_service import maybe_render_video
+        from studio.pipeline.instrument_generation import generate_instrumentals
+        from studio.pipeline.producer_mix import mix_and_master_track
+        from studio.pipeline.vocal_extraction import extract_vocals
+        from studio.services.video_visualizer_service import render_video_if_requested
 
         t0 = time.time()
         client = AceStepClient(req.acestep_url)
         models = client.require_healthy()
         has_base = any("base" in m.lower() for m in models)
-        from studio.orchestrator.style_utils import normalize_style
+        from studio.orchestrator.style_normalizer import normalize_style
 
         resolved_style, _ = normalize_style(
             req.style,
@@ -50,11 +50,7 @@ class RemixController:
         step2_prompt = req.prompt or preset["step2_prompt"]
         step3_prompt = req.mix_prompt or preset["step3_prompt"]
         instruments = req.instruments or preset["instruments"]
-        cover_strength = (
-            req.cover_strength
-            if req.cover_strength is not None
-            else preset["cover_strength"]
-        )
+        cover_strength = req.cover_strength if req.cover_strength is not None else preset["cover_strength"]
         target_lufs = (
             req.target_lufs
             if getattr(req, "target_lufs", None) is not None
@@ -66,7 +62,7 @@ class RemixController:
         seo_package = None
 
         with keep_mac_awake():
-            vocal_map_path = run_step1(
+            vocal_map_path = extract_vocals(
                 input_path=req.input_path,
                 vocal_root=DEFAULT_VOCAL_ROOT,
                 start_sec=req.start,
@@ -79,9 +75,7 @@ class RemixController:
             step1_dir = vocal_map_path.parent
             vocal_map = json.loads(vocal_map_path.read_text(encoding="utf-8"))
             if vocal_map.get("qa_gate_1", {}).get("gate_status") == "FAIL":
-                raise RuntimeError(
-                    "Step 1 Vocal Gate FAILED. Check vocals_dry.wav before mixing."
-                )
+                raise RuntimeError("Step 1 Vocal Gate FAILED. Check vocals_dry.wav before mixing.")
 
             active = vocal_map.get("vocal_active_segments") or []
             first_vocal = float(active[0]["start"]) if active else 0.0
@@ -93,9 +87,7 @@ class RemixController:
                 )
                 engine = "cover"
 
-            step2_dir = step1_dir / (
-                "step2_instruments" if tag == "default" else f"step2_{tag}"
-            )
+            step2_dir = step1_dir / ("step2_instruments" if tag == "default" else f"step2_{tag}")
             fp_payload = json.dumps(
                 {
                     "style": resolved_style,
@@ -120,7 +112,7 @@ class RemixController:
                     cache_valid = False
 
             if req.force_step2 or not cache_valid:
-                sig = inspect.signature(run_step2).parameters
+                sig = inspect.signature(generate_instrumentals).parameters
                 s2_kwargs = {
                     "step1_dir": step1_dir,
                     "tag": tag,
@@ -129,9 +121,7 @@ class RemixController:
                     "engine": engine,
                     "instruments": instruments,
                     "clean_ai_artifacts": req.clean_ai_artifacts,
-                    "de_hiss_cutoff_hz": float(
-                        preset.get("de_hiss_cutoff", DEFAULT_DEHISS_CUTOFF_HZ)
-                    ),
+                    "de_hiss_cutoff_hz": float(preset.get("de_hiss_cutoff", DEFAULT_DEHISS_CUTOFF_HZ)),
                     "cover_strength": cover_strength,
                     "acestep_url": req.acestep_url,
                     "steps": steps,
@@ -140,7 +130,7 @@ class RemixController:
                     "vocal_language": req.lang,
                     "cache_fingerprint": cache_fingerprint,
                 }
-                run_step2(**{k: v for k, v in s2_kwargs.items() if k in sig})
+                generate_instrumentals(**{k: v for k, v in s2_kwargs.items() if k in sig})
             else:
                 logger.info("Reusing cached Step 2 stems -> '%s'", step2_dir)
 
@@ -149,7 +139,7 @@ class RemixController:
             assert track_artifacts.track_dir is not None
             out_name = f"{track_artifacts.track_dir.name}_master"
 
-            s3_sig = inspect.signature(run_step3).parameters
+            s3_sig = inspect.signature(mix_and_master_track).parameters
             s3_kwargs = {
                 "step1_dir": step1_dir,
                 "step2_dir": step2_dir,
@@ -172,19 +162,17 @@ class RemixController:
                 "genre": resolved_genre,
                 "comment": req.metadata.comment,
                 "clean_ai_artifacts": req.clean_ai_artifacts,
-                "de_hiss_cutoff": float(
-                    preset.get("de_hiss_cutoff", DEFAULT_DEHISS_CUTOFF_HZ)
-                ),
+                "de_hiss_cutoff": float(preset.get("de_hiss_cutoff", DEFAULT_DEHISS_CUTOFF_HZ)),
                 "target_lufs": float(target_lufs),
             }
-            exported = run_step3(**{k: v for k, v in s3_kwargs.items() if k in s3_sig})
+            exported = mix_and_master_track(**{k: v for k, v in s3_kwargs.items() if k in s3_sig})
 
             track_artifacts.mp3 = Path(exported["mp3"]) if exported.get("mp3") else None
             track_artifacts.wav = Path(exported["wav"]) if exported.get("wav") else None
             audio_src = track_artifacts.wav or track_artifacts.mp3
             assert audio_src is not None
 
-            track_artifacts.video = maybe_render_video(
+            track_artifacts.video = render_video_if_requested(
                 options=req.video,
                 audio_path=audio_src,
                 cover_path=req.metadata.cover_path,
@@ -203,10 +191,7 @@ class RemixController:
             else:
                 lyrics_text = str(raw_lyrics or vocal_map.get("transcript") or "")
             duration_val = float(
-                vocal_map.get("duration_sec")
-                or vocal_map.get("duration")
-                or req.duration
-                or 0.0
+                vocal_map.get("duration_sec") or vocal_map.get("duration") or req.duration or 0.0
             )
             seo_ctx = SeoInputContext(
                 track_name=req.metadata.title or base_name,
@@ -260,17 +245,13 @@ class RemixController:
                 "step2_dir": str(step2_dir),
                 "cover_strength": float(cover_strength),
                 "instruments": instruments,
-                "cover": (
-                    str(req.metadata.cover_path) if req.metadata.cover_path else None
-                ),
+                "cover": (str(req.metadata.cover_path) if req.metadata.cover_path else None),
                 "title": req.metadata.title,
                 "artist": req.metadata.artist,
                 "album": req.metadata.album,
                 "genre": resolved_genre,
                 "clean_ai_artifacts": req.clean_ai_artifacts,
-                "de_hiss_cutoff_hz": float(
-                    preset.get("de_hiss_cutoff", DEFAULT_DEHISS_CUTOFF_HZ)
-                ),
+                "de_hiss_cutoff_hz": float(preset.get("de_hiss_cutoff", DEFAULT_DEHISS_CUTOFF_HZ)),
                 "cleanup_report": exported.get("cleanup_report"),
                 "youtube_seo": asdict(seo_package) if seo_package is not None else None,
             }

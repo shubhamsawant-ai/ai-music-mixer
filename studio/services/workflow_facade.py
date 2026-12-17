@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Sequence, Tuple
-
-from studio.models.session import ArrangementSection, SessionCreateRequest
+from studio.models.multi_track_mashup_models import MashupPlanRequest
 from studio.services.ai_metadata_seo_service import generate_ai_release_package
 from studio.services.daw_mixer_engine import DawMixerEngine, process_channel_strip
 from studio.services.multi_track_mashup_service import (
-    MashupPlanRequest,
     MashupRenderRequest,
     MultiTrackMashupService,
     calculate_mashup_duration_sec,

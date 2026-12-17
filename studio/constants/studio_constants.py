@@ -22,11 +22,23 @@ AGGRESSIVE_CUES: Set[str] = {
 }
 
 LANGUAGE_ALIASES: Dict[str, Tuple[str, str, str]] = {
-    "sa": ("sa", "Sanskrit", "Write authentic Sanskrit mantras/shlokas/chants with clear syllabic rhythm; do NOT write English sentences."),
+    "sa": (
+        "sa",
+        "Sanskrit",
+        "Write authentic Sanskrit mantras/shlokas/chants with clear syllabic rhythm; do NOT write English sentences.",
+    ),
     "hi": ("hi", "Hindi", "Write lyrics in Hindi matching the mood and beat."),
-    "hinglish": ("hinglish", "Hinglish (Hindi + English)", "Write lyrics naturally blended in Hinglish matching the groove."),
+    "hinglish": (
+        "hinglish",
+        "Hinglish (Hindi + English)",
+        "Write lyrics naturally blended in Hinglish matching the groove.",
+    ),
     "pa": ("pa", "Punjabi", "Write lyrics in Punjabi matching the rhythm and hook energy."),
-    "punglish": ("punglish", "Punglish (Punjabi + English)", "Write lyrics in Punglish with strong rhythmic hooks."),
+    "punglish": (
+        "punglish",
+        "Punglish (Punjabi + English)",
+        "Write lyrics in Punglish with strong rhythmic hooks.",
+    ),
     "ta": ("ta", "Tamil", "Write lyrics in Tamil matching the rhythm and hook cadence."),
     "te": ("te", "Telugu", "Write lyrics in Telugu matching the rhythm and hook cadence."),
     "mr": ("mr", "Marathi", "Write lyrics in Marathi matching the rhythm and hook cadence."),
@@ -42,7 +54,21 @@ LANGUAGE_ALIASES: Dict[str, Tuple[str, str, str]] = {
 }
 
 NOTE_TO_PITCH_CLASS: Dict[str, int] = {
-    "C": 0, "C#": 1, "DB": 1, "D": 2, "D#": 3, "EB": 3,
-    "E": 4, "F": 5, "F#": 6, "GB": 6, "G": 7, "G#": 8,
-    "AB": 8, "A": 9, "A#": 10, "BB": 10, "B": 11,
+    "C": 0,
+    "C#": 1,
+    "DB": 1,
+    "D": 2,
+    "D#": 3,
+    "EB": 3,
+    "E": 4,
+    "F": 5,
+    "F#": 6,
+    "GB": 6,
+    "G": 7,
+    "G#": 8,
+    "AB": 8,
+    "A": 9,
+    "A#": 10,
+    "BB": 10,
+    "B": 11,
 }

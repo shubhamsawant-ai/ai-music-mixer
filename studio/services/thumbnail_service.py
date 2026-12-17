@@ -1,132 +1,13 @@
 from __future__ import annotations
 
-import math
-import re
 import textwrap
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
-CATEGORY_THEMES: Dict[str, Dict[str, Any]] = {
-    "gym": {
-        "bg_top": (18, 10, 14),
-        "bg_bottom": (8, 10, 18),
-        "accent": (255, 84, 32),
-        "glow": (0, 212, 255),
-        "default_sub": "HEAVY WORKOUT MOTIVATION",
-        "default_tag": "BASS BOOSTED",
-    },
-    "relax": {
-        "bg_top": (12, 24, 38),
-        "bg_bottom": (8, 14, 24),
-        "accent": (88, 214, 198),
-        "glow": (124, 156, 255),
-        "default_sub": "CALM AMBIENT & STRESS RELIEF",
-        "default_tag": "DEEP RELAX",
-    },
-    "focus": {
-        "bg_top": (10, 16, 30),
-        "bg_bottom": (6, 10, 18),
-        "accent": (56, 189, 248),
-        "glow": (129, 140, 248),
-        "default_sub": "DEEP FLOW STATE MUSIC",
-        "default_tag": "STUDY & CODING",
-    },
-    "spiritual_mantra": {
-        "bg_top": (28, 14, 10),
-        "bg_bottom": (10, 8, 18),
-        "accent": (255, 174, 52),
-        "glow": (224, 88, 255),
-        "default_sub": "SHAMANIC PSYTRANCE MANTRA",
-        "default_tag": "TRANCE CHANT",
-    },
-    "club_party": {
-        "bg_top": (24, 10, 34),
-        "bg_bottom": (8, 10, 20),
-        "accent": (244, 63, 94),
-        "glow": (56, 189, 248),
-        "default_sub": "HIGH ENERGY CLUB MIX",
-        "default_tag": "BASS BOOSTED",
-    },
-    "cinematic_motivation": {
-        "bg_top": (14, 16, 32),
-        "bg_bottom": (8, 10, 18),
-        "accent": (251, 146, 60),
-        "glow": (96, 165, 250),
-        "default_sub": "UPLIFTING ANTHEM MIX",
-        "default_tag": "EPIC SOUND",
-    },
-}
-
-_FONT_CANDIDATES_BOLD = [
-    "/System/Library/Fonts/Supplemental/Impact.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Black.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/System/Library/Fonts/HelveticaNeue.ttc",
-    "/Library/Fonts/Arial Bold.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-]
-
-_FONT_CANDIDATES_REG = [
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/System/Library/Fonts/HelveticaNeue.ttc",
-    "/System/Library/Fonts/Supplemental/Trebuchet MS Bold.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-]
-
-
-def _load_font(size: int, bold: bool = True) -> ImageFont.ImageFont:
-    candidates = _FONT_CANDIDATES_BOLD if bold else _FONT_CANDIDATES_REG
-    for fp in candidates:
-        if Path(fp).is_file():
-            try:
-                return ImageFont.truetype(fp, size=size)
-            except Exception:
-                continue
-    return ImageFont.load_default()
-
-
-def _sanitize_thumb_filename(raw_name: str, fallback_stem: str = "youtube_thumb") -> str:
-    raw = Path(str(raw_name or "").strip()).name
-    stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(raw).stem).strip("_") if raw else ""
-    if not stem:
-        stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", fallback_stem).strip("_") or "youtube_thumb"
-    ext = Path(raw).suffix.lower() if raw else ".png"
-    if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
-        ext = ".png"
-    return f"{stem}{ext}"
-
-
-def _build_procedural_backdrop(size: Tuple[int, int], theme: Dict[str, Any]) -> Image.Image:
-    w, h = size
-    base = Image.new("RGB", (w, h), theme["bg_bottom"])
-    draw = ImageDraw.Draw(base)
-    top, bot = theme["bg_top"], theme["bg_bottom"]
-    for y in range(h):
-        ratio = y / max(1, h - 1)
-        color = tuple(int(top[c] * (1 - ratio) + bot[c] * ratio) for c in range(3))
-        draw.line([(0, y), (w, y)], fill=color)
-
-    # Subtle glowing bass shockwave rings on the right third
-    glow_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(glow_layer)
-    cx, cy = int(w * 0.74), int(h * 0.50)
-    ac = theme["accent"]
-    gl = theme["glow"]
-    for r, alpha, col in (
-        (320, 55, ac),
-        (250, 90, gl),
-        (190, 115, ac),
-        (130, 140, gl),
-        (75, 160, ac),
-    ):
-        gdraw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(*col, alpha), width=6)
-
-    # Radial glow core
-    gdraw.ellipse((cx - 110, cy - 110, cx + 110, cy + 110), fill=(*ac, 65))
-    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=10))
-    return Image.alpha_composite(base.convert("RGBA"), glow_layer).convert("RGB")
+from studio.constants.thumbnail_constants import CATEGORY_THEMES
+from studio.helpers.thumbnail_helpers import build_procedural_backdrop, load_font, sanitize_thumb_filename
 
 
 def generate_youtube_thumbnail(
@@ -158,7 +39,7 @@ def generate_youtube_thumbnail(
                 centering=(0.65, 0.45),
             )
     else:
-        canvas = _build_procedural_backdrop((w, h), theme)
+        canvas = build_procedural_backdrop((w, h), theme)
 
     # Left-side cinematic dark scrim for high-contrast YouTube feed text readability
     scrim = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -190,9 +71,9 @@ def generate_youtube_thumbnail(
         lines = ["MFX"]
 
     font_size = 96 if len(lines) <= 2 else 78
-    title_font = _load_font(font_size, bold=True)
-    sub_font = _load_font(30, bold=False)
-    tag_font = _load_font(30, bold=True)
+    title_font = load_font(font_size, bold=True)
+    sub_font = load_font(30, bold=False)
+    tag_font = load_font(30, bold=True)
 
     x_left = 68
     y_cursor = 115 if len(lines) <= 2 else 82
@@ -247,7 +128,7 @@ def generate_youtube_thumbnail(
 
     resolved_dir = Path(cover_dir).resolve()
     resolved_dir.mkdir(parents=True, exist_ok=True)
-    safe_name = _sanitize_thumb_filename(filename, fallback_stem=f"{hook_text[:24]}_thumb")
+    safe_name = sanitize_thumb_filename(filename, fallback_stem=f"{hook_text[:24]}_thumb")
     out_path = (resolved_dir / safe_name).resolve()
     if not out_path.is_relative_to(resolved_dir):
         raise ValueError("Invalid thumbnail filename")

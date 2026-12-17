@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import threading
 import time
 import urllib.error
@@ -11,78 +10,21 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from studio.orchestrator.evaluators import LLMJudgeFn
+from studio.constants.llm_client_constants import GEMINI_FALLBACK_ORDER, GEMINI_MODELS, OLLAMA_RECOMMENDED
+from studio.helpers.llm_client_helpers import (
+    clean_json_text,
+    is_transient_llm_error,
+    load_dotenv_if_present,
+    pick_best_ollama_model,
+)
+from studio.orchestrator.quality_evaluators import LLMJudgeFn
 
 logger = logging.getLogger(__name__)
 
-GEMINI_MODELS: List[Dict[str, str]] = [
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (Fast default, free & paid)"},
-    {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash (Low-cost agentic)"},
-    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest / high-volume)"},
-    {"id": "gemini-4-carbon", "label": "Gemini 4 Carbon (Deep reasoning)"},
-    {"id": "gemini-4-neon", "label": "Gemini 4 Neon (Frontier, paid tier)"},
-]
 
-GEMINI_FALLBACK_ORDER: List[str] = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-4-hydrogen",
-]
-
-OLLAMA_RECOMMENDED: List[str] = [
-    "llama3.1:8b",
-    "qwen2.5-coder:7b",
-    "gemma4:latest",
-    "fingpt-llama3:8b-lora",
-    "qwen3.5:4b",
-]
-
-
-def _is_transient_llm_error(exc: Exception) -> bool:
-    msg = str(exc).upper()
-    return any(
-        tok in msg
-        for tok in (
-            "503",
-            "UNAVAILABLE",
-            "HIGH DEMAND",
-            "OVERLOADED",
-            "429",
-            "RESOURCE_EXHAUSTED",
-            "DEADLINE_EXCEEDED",
-            "504",
-            "INTERNAL",
-        )
-    )
-
-
-def _clean_json_text(raw: str) -> str:
-    text = str(raw or "").strip()
-    if not text:
-        return "{}"
-    text = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.IGNORECASE).strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"\s*```$", "", text).strip()
-    return text or "{}"
-
-
-def _load_dotenv_if_present(dotenv_path: Path = Path(".env")) -> None:
-    """Loads key=value pairs from .env into os.environ without overwriting existing vars."""
-    if not dotenv_path.is_file():
-        return
-    for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, val = line.split("=", 1)
-        key = key.strip()
-        val = val.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = val
-
-
-def probe_ollama_models(base_url: str = "http://127.0.0.1:11434", timeout: float = 1.0) -> Tuple[bool, List[str]]:
+def probe_ollama_models(
+    base_url: str = "http://127.0.0.1:11434", timeout: float = 1.0
+) -> Tuple[bool, List[str]]:
     """Returns (is_reachable, installed_model_names) from local Ollama /api/tags."""
     try:
         req = urllib.request.Request(f"{base_url.rstrip('/')}/api/tags", method="GET")
@@ -92,15 +34,6 @@ def probe_ollama_models(base_url: str = "http://127.0.0.1:11434", timeout: float
         return True, models
     except Exception:
         return False, []
-
-
-def _pick_best_ollama_model(installed: List[str]) -> str:
-    if not installed:
-        return ""
-    for pref in ("llama3.1:8b", "qwen2.5-coder:7b", "gemma4:latest", "fingpt-llama3:8b-lora"):
-        if pref in installed:
-            return pref
-    return installed[0]
 
 
 def unload_ollama_model(model: str, base_url: str = "http://127.0.0.1:11434", timeout: float = 2.0) -> None:
@@ -154,12 +87,14 @@ def build_ollama_callable(
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         msg = data.get("message") or {}
-        return _clean_json_text(msg.get("content") or msg.get("thinking") or "{}")
+        return clean_json_text(msg.get("content") or msg.get("thinking") or "{}")
 
     def _call(system_prompt: str, user_payload: str) -> str:
         is_thinking_model = any(k in model.lower() for k in ("deepseek-r1", "gemma4", "qwen3"))
         try:
-            return _post(include_think=is_thinking_model, system_prompt=system_prompt, user_payload=user_payload)
+            return _post(
+                include_think=is_thinking_model, system_prompt=system_prompt, user_payload=user_payload
+            )
         except urllib.error.HTTPError as exc:
             if exc.code == 400 and is_thinking_model:
                 return _post(include_think=False, system_prompt=system_prompt, user_payload=user_payload)
@@ -203,10 +138,10 @@ def build_gemini_callable(
                             response_mime_type="application/json",
                         ),
                     )
-                    return _clean_json_text(response.text or "{}")
+                    return clean_json_text(response.text or "{}")
                 except Exception as exc:
                     last_exc = exc
-                    if not _is_transient_llm_error(exc):
+                    if not is_transient_llm_error(exc):
                         # Non-transient error (e.g. invalid model name) -> try next candidate
                         break
                     if attempt < len(delays):
@@ -224,9 +159,9 @@ def build_gemini_callable(
                         )
 
         # Last-resort failover to local Ollama if reachable and error was transient (503/429)
-        if ollama_fallback_url and last_exc and _is_transient_llm_error(last_exc):
+        if ollama_fallback_url and last_exc and is_transient_llm_error(last_exc):
             ok, installed = probe_ollama_models(ollama_fallback_url, timeout=1.0)
-            local_model = _pick_best_ollama_model(installed)
+            local_model = pick_best_ollama_model(installed)
             if ok and local_model:
                 logger.warning(
                     "All Gemini models returned 503/429; failing over to local Ollama (%s).",
@@ -243,7 +178,7 @@ def build_gemini_callable(
 
 
 def resolve_default_llm_with_info() -> Tuple[Optional[LLMJudgeFn], Dict[str, str]]:
-    _load_dotenv_if_present()
+    load_dotenv_if_present()
 
     provider = os.getenv("STUDIO_LLM_PROVIDER", "").strip().lower()
     ollama_url = os.getenv("STUDIO_OLLAMA_URL", "http://127.0.0.1:11434")
@@ -262,7 +197,7 @@ def resolve_default_llm_with_info() -> Tuple[Optional[LLMJudgeFn], Dict[str, str
 
     if provider == "ollama" or not provider:
         reachable, installed = probe_ollama_models(ollama_url)
-        chosen_model = os.getenv("STUDIO_OLLAMA_MODEL") or _pick_best_ollama_model(installed)
+        chosen_model = os.getenv("STUDIO_OLLAMA_MODEL") or pick_best_ollama_model(installed)
         if provider == "ollama" and not chosen_model:
             chosen_model = OLLAMA_RECOMMENDED[0]
         if chosen_model and (reachable or provider == "ollama"):
@@ -312,7 +247,7 @@ class RuntimeLLMRouter:
         return fn(system_prompt, user_payload)
 
     def _init_auto(self) -> None:
-        _load_dotenv_if_present()
+        load_dotenv_if_present()
         saved = self._load_saved_settings()
         if saved and saved.get("provider") in {"gemini", "ollama", "none"}:
             try:
@@ -373,7 +308,7 @@ class RuntimeLLMRouter:
         ollama_url: Optional[str] = None,
         persist: bool = True,
     ) -> Dict[str, Any]:
-        _load_dotenv_if_present()
+        load_dotenv_if_present()
         prov = provider.strip().lower()
         if prov not in {"gemini", "ollama", "none"}:
             raise ValueError(f"Unsupported provider '{provider}'. Use 'ollama', 'gemini', or 'none'.")
@@ -403,7 +338,7 @@ class RuntimeLLMRouter:
             else:
                 reachable, installed = probe_ollama_models(target_url)
                 if not chosen_model:
-                    chosen_model = _pick_best_ollama_model(installed) or OLLAMA_RECOMMENDED[0]
+                    chosen_model = pick_best_ollama_model(installed) or OLLAMA_RECOMMENDED[0]
                 self._callable = build_ollama_callable(model=chosen_model, base_url=target_url)
                 self._provider = "ollama"
                 self._model = chosen_model
@@ -427,7 +362,7 @@ class RuntimeLLMRouter:
             }
 
     def list_options(self) -> Dict[str, Any]:
-        _load_dotenv_if_present()
+        load_dotenv_if_present()
         with self._lock:
             info = {
                 "provider": self._provider,

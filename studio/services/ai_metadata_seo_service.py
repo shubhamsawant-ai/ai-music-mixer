@@ -4,14 +4,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from studio.orchestrator.metadata_service import (
+from studio.services.music_metadata_service import (
     build_youtube_optimized_metadata,
     embed_metadata_into_file,
     load_metadata_defaults,
     review_music_metadata,
     save_metadata_to_disk,
 )
-from studio.orchestrator.seo_service import generate_youtube_seo_kit, save_seo_kit_to_disk
+from studio.services.youtube_seo_kit_service import generate_youtube_seo_kit, save_seo_kit_to_disk
 
 
 def generate_ai_release_package(
@@ -69,7 +69,9 @@ def generate_ai_release_package(
         seo_kit=seo_kit,
         defaults=defaults,
         has_cover_or_thumb=has_cover,
-        has_audio_file=bool((master_wav and Path(master_wav).is_file()) or (mp3_path and Path(mp3_path).is_file())),
+        has_audio_file=bool(
+            (master_wav and Path(master_wav).is_file()) or (mp3_path and Path(mp3_path).is_file())
+        ),
         has_video_mp4=has_video,
         llm_fn=llm_fn,
     )

@@ -83,8 +83,22 @@ class DawBus(BaseModel):
 def default_daw_buses() -> List[DawBus]:
     return [
         DawBus(id="bus_lead_vocal", label="Lead Vocal Bus", kind="group", gain_db=0.0),
-        DawBus(id="bus_harmony", label="Harmony & Ad-Lib Bus", kind="group", gain_db=-1.0, sidechain_duck_from="bus_lead_vocal", sidechain_duck_db=2.5),
-        DawBus(id="bus_instrumental", label="Music / Beat Bus", kind="group", gain_db=0.0, sidechain_duck_from="bus_lead_vocal", sidechain_duck_db=3.0),
+        DawBus(
+            id="bus_harmony",
+            label="Harmony & Ad-Lib Bus",
+            kind="group",
+            gain_db=-1.0,
+            sidechain_duck_from="bus_lead_vocal",
+            sidechain_duck_db=2.5,
+        ),
+        DawBus(
+            id="bus_instrumental",
+            label="Music / Beat Bus",
+            kind="group",
+            gain_db=0.0,
+            sidechain_duck_from="bus_lead_vocal",
+            sidechain_duck_db=3.0,
+        ),
         DawBus(id="aux_reverb", label="Aux Return · Hall Reverb", kind="aux_return", gain_db=0.0),
         DawBus(id="aux_delay", label="Aux Return · BPM Delay", kind="aux_return", gain_db=-1.5),
     ]

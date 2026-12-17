@@ -5,8 +5,8 @@ from typing import Any, Dict, Optional
 
 import soundfile as sf
 
-from studio.pipeline.analyzer import analyze_file
-from studio.services.music_registry import MusicRegistryService, get_default_registry
+from studio.pipeline.audio_analysis import analyze_file
+from studio.services.language_style_registry import MusicRegistryService, get_default_registry
 
 
 def probe_audio_duration_sec(audio_path: Path) -> float:
@@ -24,7 +24,9 @@ def probe_audio_duration_sec(audio_path: Path) -> float:
 
 
 class StyleRemixService:
-    def __init__(self, vocal_root: Path = Path("vocal"), registry: Optional[MusicRegistryService] = None) -> None:
+    def __init__(
+        self, vocal_root: Path = Path("vocal"), registry: Optional[MusicRegistryService] = None
+    ) -> None:
         self.vocal_root = Path(vocal_root)
         self.registry = registry or get_default_registry()
 

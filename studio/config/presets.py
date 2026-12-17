@@ -1,6 +1,6 @@
 from __future__ import annotations
-import copy
 
+import copy
 from typing import Any, Dict
 
 # --- Voice Shortcuts (Male / Female / Duet, auto-adapted for Hindi vs. General) ---
@@ -310,16 +310,15 @@ REMIX_PRESETS: Dict[str, Dict[str, Any]] = {
 # Every entry conforms to: bpm, key, target_lufs, genre, default_voice, de_hiss_cutoff, prompt, structure
 CREATE_PRESETS: Dict[str, Dict[str, Any]] = {
     "relaxing_ambient": {
-        'bpm': 76,
-        'key': 'C major',
-        'target_lufs': -13.0,
-        'genre': 'Deep House',
-        'default_voice': 'smooth warm soulful deep house vocal',
-        'de_hiss_cutoff': 15000.0,
-        'prompt': 'soothing relaxing ambient chill, 76 BPM, C major, warm analog synth pads, gentle felt grand piano arpeggios, soft bamboo flute textures, subtle rain ambience, smooth warm sub bass, airy spacious stereo mix, calm restorative master',
-        'structure': '[Intro - soft kick, crisp shakers, warm atmospheric pad]\n\n[Groove 1 - rolling sub bass, mellow Rhodes chords, clean guitar plucks]\n\n[Breakdown - lush sunset chords and airy ambience]\n\n[Groove 2 - full warm deep house beat, smooth melodic progression]\n\n[Outro - gentle rhythmic fade]',
+        "bpm": 76,
+        "key": "C major",
+        "target_lufs": -13.0,
+        "genre": "Deep House",
+        "default_voice": "smooth warm soulful deep house vocal",
+        "de_hiss_cutoff": 15000.0,
+        "prompt": "soothing relaxing ambient chill, 76 BPM, C major, warm analog synth pads, gentle felt grand piano arpeggios, soft bamboo flute textures, subtle rain ambience, smooth warm sub bass, airy spacious stereo mix, calm restorative master",
+        "structure": "[Intro - soft kick, crisp shakers, warm atmospheric pad]\n\n[Groove 1 - rolling sub bass, mellow Rhodes chords, clean guitar plucks]\n\n[Breakdown - lush sunset chords and airy ambience]\n\n[Groove 2 - full warm deep house beat, smooth melodic progression]\n\n[Outro - gentle rhythmic fade]",
     },
-
     "garrix_trance": {
         "bpm": 130,
         "key": "F# minor",
@@ -790,7 +789,7 @@ CREATE_PRESETS: Dict[str, Dict[str, Any]] = {
 def sync_registry_presets() -> None:
     """Dynamically merges MusicRegistryService styles into CREATE_PRESETS / REMIX_PRESETS / STYLE_PRESETS."""
     try:
-        from studio.services.music_registry import get_default_registry
+        from studio.services.language_style_registry import get_default_registry
     except Exception:
         return
 

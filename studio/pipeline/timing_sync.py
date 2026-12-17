@@ -1,48 +1,20 @@
 from __future__ import annotations
 
 import logging
-import shutil
-import subprocess
-import tempfile
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 import librosa
 import numpy as np
-from scipy.signal import butter, sosfiltfilt
 
-from studio.pipeline.audio_io import load_audio, sanitize_audio, save_wav
+from studio.helpers.timing_sync_helpers import (
+    apply_rubberband_timemap,
+    build_safe_timemap,
+    find_rubberband_cmd,
+    low_band_mono,
+)
+from studio.pipeline.audio_io import sanitize_audio
 
 logger = logging.getLogger("timing-sync")
-
-
-def _find_rubberband_cmd() -> Tuple[Optional[str], List[str]]:
-    rb3 = shutil.which("rubberband-r3")
-    if rb3:
-        return rb3, ["-q"]
-    rb = shutil.which("rubberband")
-    if rb:
-        return rb, ["-3", "-q"]
-    return None, []
-
-
-def _fit_length(audio: np.ndarray, target_samples: int) -> np.ndarray:
-    clean = sanitize_audio(audio)
-    if clean.shape[1] == target_samples:
-        return clean
-    out = np.zeros((2, target_samples), dtype=np.float32)
-    n = min(clean.shape[1], target_samples)
-    out[:, :n] = clean[:, :n]
-    return out
-
-
-def _low_band_mono(audio: np.ndarray, sr: int, cutoff_hz: float = 160.0) -> np.ndarray:
-    mono = np.mean(sanitize_audio(audio), axis=0).astype(np.float32)
-    try:
-        sos = butter(4, cutoff_hz, btype="lowpass", fs=sr, output="sos")
-        return sosfiltfilt(sos, mono).astype(np.float32)
-    except Exception:
-        return mono
 
 
 def analyze_windowed_alignment(
@@ -66,8 +38,8 @@ def analyze_windowed_alignment(
         return []
 
     hop = 256
-    orig_low = _low_band_mono(orig_instrumental[:, :n_samples], sr, cutoff_hz=160.0)
-    drums_low = _low_band_mono(ai_drums[:, :n_samples], sr, cutoff_hz=160.0)
+    orig_low = low_band_mono(orig_instrumental[:, :n_samples], sr, cutoff_hz=160.0)
+    drums_low = low_band_mono(ai_drums[:, :n_samples], sr, cutoff_hz=160.0)
     src_mono = np.mean(sanitize_audio(source_clip[:, :n_samples]), axis=0)
     chords_mono = np.mean(sanitize_audio(ai_chords[:, :n_samples]), axis=0)
 
@@ -143,82 +115,6 @@ def analyze_windowed_alignment(
     return windows
 
 
-def _build_safe_timemap(
-    windows: List[Dict[str, Any]],
-    total_samples: int,
-    sr: int,
-    min_correct_ms: float = 18.0,
-    max_local_stretch: float = 0.03,
-) -> Optional[List[Tuple[int, int]]]:
-    if not windows:
-        return None
-
-    raw_lags = np.array([w["lag_ms"] for w in windows], dtype=np.float32)
-    if len(raw_lags) >= 3:
-        kernel = np.array([0.25, 0.50, 0.25], dtype=np.float32)
-        smooth_lags = np.convolve(np.pad(raw_lags, 1, mode="edge"), kernel, mode="valid")
-    else:
-        smooth_lags = raw_lags
-
-    if float(np.max(np.abs(smooth_lags))) < min_correct_ms:
-        return None
-
-    points: List[Tuple[int, int]] = [(0, 0)]
-    prev_src, prev_tgt = 0, 0
-
-    for w, lag_ms in zip(windows, smooth_lags):
-        tgt = int(round(w["center"] * sr))
-        if tgt <= prev_tgt + int(0.5 * sr) or tgt >= total_samples - int(0.5 * sr):
-            continue
-
-        desired_src = int(round(tgt + (float(lag_ms) / 1000.0) * sr))
-        dt = tgt - prev_tgt
-        min_src = prev_src + int(round(dt * (1.0 - max_local_stretch)))
-        max_src = prev_src + int(round(dt * (1.0 + max_local_stretch)))
-        clamped_src = int(np.clip(desired_src, min_src, min(max_src, total_samples - int(0.25 * sr))))
-
-        if clamped_src > prev_src:
-            points.append((clamped_src, tgt))
-            prev_src, prev_tgt = clamped_src, tgt
-
-    if total_samples > prev_src and total_samples > prev_tgt:
-        points.append((total_samples, total_samples))
-    else:
-        return None
-
-    return points if len(points) >= 3 else None
-
-
-def _apply_rubberband_timemap(
-    audio: np.ndarray,
-    sr: int,
-    timemap: List[Tuple[int, int]],
-    rb_bin: str,
-    rb_flags: List[str],
-) -> np.ndarray:
-    target_samples = audio.shape[1]
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        in_wav = tmp / "in.wav"
-        out_wav = tmp / "out.wav"
-        map_txt = tmp / "timemap.txt"
-
-        save_wav(audio, sr, in_wav, subtype="PCM_24")
-        map_txt.write_text("\n".join(f"{src_s} {tgt_s}" for src_s, tgt_s in timemap) + "\n", encoding="utf-8")
-
-        cmd = [rb_bin, *rb_flags, "-t", "1.0", "--timemap", str(map_txt), str(in_wav), str(out_wav)]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0 or not out_wav.exists():
-            fallback_cmd = [rb_bin, "-q", "-c", "5", "-t", "1.0", "--timemap", str(map_txt), str(in_wav), str(out_wav)]
-            res2 = subprocess.run(fallback_cmd, capture_output=True, text=True)
-            if res2.returncode != 0 or not out_wav.exists():
-                logger.warning("Rubberband warp failed (%s); keeping original stem.", res2.stderr.strip())
-                return audio
-
-        warped, _ = load_audio(out_wav, target_sr=sr)
-        return _fit_length(warped, target_samples)
-
-
 def sync_band_to_live_groove(
     orig_instrumental: np.ndarray,
     source_clip: np.ndarray,
@@ -237,8 +133,8 @@ def sync_band_to_live_groove(
     max_drift = max((abs(w["lag_ms"]) for w in windows), default=0.0)
     flagged = [w for w in windows if w["flags"]]
 
-    timemap = _build_safe_timemap(windows, total_samples=drums.shape[1], sr=sr)
-    rb_bin, rb_flags = _find_rubberband_cmd()
+    timemap = build_safe_timemap(windows, total_samples=drums.shape[1], sr=sr)
+    rb_bin, rb_flags = find_rubberband_cmd()
 
     warped_applied = False
     if timemap and rb_bin:
@@ -247,12 +143,15 @@ def sync_band_to_live_groove(
             len(timemap),
             max_drift,
         )
-        drums = _apply_rubberband_timemap(drums, sr, timemap, rb_bin, rb_flags)
-        bass = _apply_rubberband_timemap(bass, sr, timemap, rb_bin, rb_flags)
-        chords = _apply_rubberband_timemap(chords, sr, timemap, rb_bin, rb_flags)
+        drums = apply_rubberband_timemap(drums, sr, timemap, rb_bin, rb_flags)
+        bass = apply_rubberband_timemap(bass, sr, timemap, rb_bin, rb_flags)
+        chords = apply_rubberband_timemap(chords, sr, timemap, rb_bin, rb_flags)
         warped_applied = True
     else:
-        logger.info("Low-end timing already within safe pocket (peak micro-drift=%.1f ms); no warping needed.", max_drift)
+        logger.info(
+            "Low-end timing already within safe pocket (peak micro-drift=%.1f ms); no warping needed.",
+            max_drift,
+        )
 
     diagnostics = {
         "rubberband_used": rb_bin if warped_applied else None,
@@ -285,5 +184,7 @@ def build_harmonic_clash_duck_curve(
         return np.ones(total_samples, dtype=np.float32)
 
     win = max(1, int(0.60 * sr))
-    smooth_db = np.convolve(duck_db, np.ones(win, dtype=np.float32) / float(win), mode="same").astype(np.float32)
+    smooth_db = np.convolve(duck_db, np.ones(win, dtype=np.float32) / float(win), mode="same").astype(
+        np.float32
+    )
     return (10.0 ** (-smooth_db / 20.0)).astype(np.float32)

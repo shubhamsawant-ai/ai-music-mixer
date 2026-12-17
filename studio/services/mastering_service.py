@@ -2,131 +2,23 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple, overload, Literal
+from typing import Any, Dict, Literal, Optional, Tuple, overload
 
 import numpy as np
-from scipy.signal import butter, iirpeak, lfilter, sosfilt, sosfiltfilt, welch
+from scipy.signal import butter, iirpeak, lfilter, sosfilt, sosfiltfilt
 
 from studio.config.settings import DEFAULT_COMMENT, DEFAULT_DEHISS_CUTOFF_HZ, DEFAULT_SAMPLE_RATE
+from studio.helpers.mastering_helpers import (
+    analyze_spectral_metrics,
+    ensure_stereo,
+    measure_stereo_correlation,
+)
+from studio.models.mastering_models import AudioCleanupReport
 from studio.models.track import TrackMetadata
-from studio.services.tagger_service import tag_with_metadata
+from studio.services.audio_tagging_service import embed_track_metadata
 
 logger = logging.getLogger("studio.services.mastering")
-
-
-@dataclass(frozen=True)
-class AudioCleanupReport:
-    """Diagnostic summary of Hybrid Adaptive ACE-Step cleanup decisions."""
-
-    mode: str
-    harshness_db: float
-    hiss_db: float
-    stereo_corr: float
-    applied_notch_db: float
-    applied_lpf_hz: Optional[float]
-    applied_stereo_width: float
-    elapsed_ms: float
-
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
-
-    def summary(self) -> str:
-        lpf_str = f"{self.applied_lpf_hz:.0f}Hz" if self.applied_lpf_hz else "bypass"
-        return (
-            f"mode={self.mode} | harsh={self.harshness_db:+.1f}dB (notch={self.applied_notch_db:+.2f}dB) | "
-            f"hiss={self.hiss_db:+.1f}dB (lpf={lpf_str}) | "
-            f"corr={self.stereo_corr:.2f} (width={self.applied_stereo_width:.2f}x) | {self.elapsed_ms:.0f}ms"
-        )
-
-
-def _ensure_stereo(arr: np.ndarray) -> np.ndarray:
-    out = np.asarray(arr, dtype=np.float32)
-    out = np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
-    if out.ndim == 1:
-        return np.stack([out, out], axis=0)
-    if out.ndim == 2 and out.shape[0] > 8 and out.shape[1] <= 8:
-        out = out.T
-    if out.shape[0] == 1:
-        return np.repeat(out, 2, axis=0)
-    return np.ascontiguousarray(out[:2, :], dtype=np.float32)
-
-
-def _sample_mono_for_metrics(arr: np.ndarray, sr: int, max_segments: int = 16) -> np.ndarray:
-    """
-    Builds a representative mono buffer (up to ~16s evenly spaced across the track)
-    without allocating a full-length mono copy — keeps Welch analysis under ~40 ms
-    even on 3-5 minute tracks.
-    """
-    n_samples = arr.shape[1]
-    seg_len = min(n_samples, max(2048, sr))  # 1 second per segment
-    if n_samples <= seg_len * max_segments:
-        return 0.5 * (arr[0] + arr[1]) if arr.shape[0] >= 2 else arr[0]
-
-    # Skip outer 4% edges to avoid intro/outro fades skewing spectral metrics
-    margin = int(n_samples * 0.04)
-    span_end = max(margin + seg_len, n_samples - margin)
-    starts = np.linspace(margin, span_end - seg_len, max_segments, dtype=int)
-    chunks = [
-        0.5 * (arr[0, s : s + seg_len] + arr[1, s : s + seg_len])
-        if arr.shape[0] >= 2
-        else arr[0, s : s + seg_len]
-        for s in starts
-    ]
-    return np.concatenate(chunks)
-
-
-def _analyze_spectral_metrics(arr: np.ndarray, sr: int) -> Tuple[float, float]:
-    """
-    Returns (harshness_db, hiss_db):
-      - harshness_db: 2.0-4.2 kHz power relative to 150-12000 Hz musical body.
-      - hiss_db:      13.5-19.5 kHz diffusion hiss band relative to 4-10 kHz upper-mids.
-    """
-    mono = _sample_mono_for_metrics(arr, sr)
-    if mono.size < 256 or float(np.sqrt(np.mean(mono**2))) < 1e-5:
-        return -90.0, -90.0
-
-    nperseg = min(2048, mono.size)
-    freqs, psd = welch(mono, fs=sr, nperseg=nperseg, noverlap=nperseg // 2)
-    nyq = sr * 0.5
-
-    full_mask = (freqs >= 150.0) & (freqs <= min(12000.0, nyq - 500.0))
-    harsh_mask = (freqs >= 2000.0) & (freqs <= min(4200.0, nyq - 500.0))
-    upper_mid_mask = (freqs >= 4000.0) & (freqs <= min(10000.0, nyq - 500.0))
-    hiss_mask = (freqs >= 13500.0) & (freqs <= min(19500.0, nyq - 500.0))
-
-    p_full = float(np.mean(psd[full_mask])) if np.any(full_mask) else 0.0
-    p_harsh = float(np.mean(psd[harsh_mask])) if np.any(harsh_mask) else 0.0
-    p_upper_mid = float(np.mean(psd[upper_mid_mask])) if np.any(upper_mid_mask) else 0.0
-    p_hiss = float(np.mean(psd[hiss_mask])) if np.any(hiss_mask) else 0.0
-
-    # Guard against silence / sparse tones causing divide-by-zero false positives
-    p_ref_high = max(p_upper_mid, p_full * 0.05) + 1e-18
-    harshness_db = 10.0 * np.log10((p_harsh + 1e-18) / (p_full + 1e-18))
-    hiss_db = 10.0 * np.log10((p_hiss + 1e-18) / p_ref_high)
-    return float(harshness_db), float(hiss_db)
-
-
-def _measure_stereo_correlation(high_band: np.ndarray, sr: int, max_segments: int = 16) -> float:
-    """Computes fast Pearson L/R correlation on >120 Hz stereo band in [-1.0, +1.0]."""
-    if high_band.shape[0] < 2 or high_band.shape[1] == 0:
-        return 1.0
-    n_samples = high_band.shape[1]
-    seg_len = min(n_samples, max(2048, sr))
-    if n_samples <= seg_len * max_segments:
-        left, right = high_band[0], high_band[1]
-    else:
-        margin = int(n_samples * 0.04)
-        span_end = max(margin + seg_len, n_samples - margin)
-        starts = np.linspace(margin, span_end - seg_len, max_segments, dtype=int)
-        left = np.concatenate([high_band[0, s : s + seg_len] for s in starts])
-        right = np.concatenate([high_band[1, s : s + seg_len] for s in starts])
-
-    denom = float(np.linalg.norm(left) * np.linalg.norm(right))
-    if denom < 1e-9:
-        return 1.0
-    return float(np.clip(np.dot(left, right) / denom, -1.0, 1.0))
 
 
 @overload
@@ -189,7 +81,7 @@ def clean_ace_step_audio(
          correlation is narrow (> 0.55); leaves already-wide tracks at 1.00x.
     """
     t0 = time.perf_counter()
-    arr = _ensure_stereo(audio).astype(np.float64, copy=True)
+    arr = ensure_stereo(audio).astype(np.float64, copy=True)
     n_samples = arr.shape[1]
     if n_samples == 0:
         empty_rep = AudioCleanupReport(
@@ -212,7 +104,7 @@ def clean_ace_step_audio(
     floor_lpf_hz = min(float(de_hiss_cutoff), ceil_lpf_hz)
 
     # Measure spectral metrics once (~30-45 ms on a 3-minute track)
-    harsh_db, hiss_db = _analyze_spectral_metrics(arr, sr)
+    harsh_db, hiss_db = analyze_spectral_metrics(arr, sr)
 
     if adaptive:
         # Metric-gated 3.1 kHz notch (deadband below +1.25 dB preserves warm pink-noise balance)
@@ -245,7 +137,9 @@ def clean_ace_step_audio(
         try:
             from pedalboard import PeakFilter, Pedalboard
 
-            notch_board = Pedalboard([PeakFilter(cutoff_frequency_hz=notch_freq, gain_db=applied_notch_db, q=3.5)])
+            notch_board = Pedalboard(
+                [PeakFilter(cutoff_frequency_hz=notch_freq, gain_db=applied_notch_db, q=3.5)]
+            )
             arr = np.asarray(notch_board(arr.astype(np.float32), sr), dtype=np.float64)
         except ImportError:
             b_pk, a_pk = iirpeak(notch_freq, Q=3.5, fs=sr)
@@ -267,7 +161,7 @@ def clean_ace_step_audio(
         high_band = arr - low_band
         mono_sub = np.mean(low_band, axis=0)
 
-        stereo_corr = _measure_stereo_correlation(high_band, sr)
+        stereo_corr = measure_stereo_correlation(high_band, sr)
         if adaptive:
             if stereo_corr <= 0.55 or stereo_width <= 1.0:
                 applied_width = 1.0
@@ -357,10 +251,11 @@ def master_and_tag_track(
         LowShelfFilter,
         Pedalboard,
     )
+
     from studio.pipeline.audio_io import export_mp3, load_audio, save_wav
 
     audio, sr = load_audio(wav_path, target_sr=DEFAULT_SAMPLE_RATE)
-    arr = _ensure_stereo(audio)
+    arr = ensure_stereo(audio)
     cleanup_report: Optional[AudioCleanupReport] = None
 
     if clean_ai_artifacts:
@@ -428,7 +323,7 @@ def master_and_tag_track(
 
     metadata.comment = metadata.comment or DEFAULT_COMMENT
     for artifact in (mp3_path, wav_path_out):
-        tag_with_metadata(artifact, metadata)
+        embed_track_metadata(artifact, metadata)
 
     return {
         "mp3": mp3_path,

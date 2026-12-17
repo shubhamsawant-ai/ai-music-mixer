@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from studio.config.settings import VIDEO_SIZE_LANDSCAPE, VIDEO_SIZE_VERTICAL
+from studio.helpers.video_controller_helpers import is_already_cleaned, load_existing_manifest
 from studio.models.requests import VideoRenderRequest
 from studio.models.track import (
     RetentionSignals,
@@ -14,39 +15,10 @@ from studio.models.track import (
     TrackArtifacts,
     _sanitize_track_name,
 )
-from studio.services.seo_service import SeoService
+from studio.services.release_seo_service import SeoService
 from studio.utils.system import keep_mac_awake
 
 logger = logging.getLogger("studio.controllers.video")
-
-
-def _is_already_cleaned(audio_path: Path, target_dir: Path) -> bool:
-    """Checks filename and sibling track.json to prevent accidental double DSP cleanup."""
-    if audio_path.stem.endswith("_cleaned"):
-        return True
-    for candidate_dir in (audio_path.parent, target_dir):
-        manifest = candidate_dir / "track.json"
-        if manifest.exists():
-            try:
-                data = json.loads(manifest.read_text(encoding="utf-8"))
-                if data.get("clean_ai_artifacts") is True:
-                    return True
-            except Exception:
-                pass
-    return False
-
-
-def _load_existing_manifest(target_dir: Path, audio_path: Path) -> dict:
-    for candidate_dir in (target_dir, audio_path.parent):
-        manifest = candidate_dir / "track.json"
-        if manifest.exists():
-            try:
-                data = json.loads(manifest.read_text(encoding="utf-8"))
-                if isinstance(data, dict):
-                    return data
-            except Exception:
-                pass
-    return {}
 
 
 class VideoController:
@@ -57,15 +29,13 @@ class VideoController:
 
     def execute(self, req: VideoRenderRequest) -> TrackArtifacts:
         from studio.services.mastering_service import clean_wav_file
-        from studio.services.visualizer_service import render_visualizer
+        from studio.services.video_visualizer_service import render_visualizer
 
         t0 = time.time()
         w, h = VIDEO_SIZE_VERTICAL if req.vertical else VIDEO_SIZE_LANDSCAPE
         suffix = f"{req.mode}_vertical" if req.vertical else req.mode
 
-        target_dir = TrackArtifacts.resolve_track_dir(
-            req.output_dir, req.audio_path, create_dir=True
-        )
+        target_dir = TrackArtifacts.resolve_track_dir(req.output_dir, req.audio_path, create_dir=True)
         clean_stem = _sanitize_track_name(req.audio_path.stem)
 
         audio_for_video = req.audio_path
@@ -74,9 +44,7 @@ class VideoController:
 
         with keep_mac_awake():
             if req.clean_audio:
-                if not req.force_clean_audio and _is_already_cleaned(
-                    req.audio_path, target_dir
-                ):
+                if not req.force_clean_audio and is_already_cleaned(req.audio_path, target_dir):
                     logger.warning(
                         "Skipping --clean-audio for '%s' (already cleaned per track.json / filename). "
                         "Pass --force-clean-audio to override.",
@@ -84,9 +52,7 @@ class VideoController:
                     )
                 else:
                     cleaned_wav = target_dir / f"{clean_stem}_cleaned.wav"
-                    logger.info(
-                        "Running Hybrid Adaptive ACE-Step cleanup -> '%s'", cleaned_wav
-                    )
+                    logger.info("Running Hybrid Adaptive ACE-Step cleanup -> '%s'", cleaned_wav)
                     audio_for_video, _ = clean_wav_file(req.audio_path, cleaned_wav)
 
             out = req.out_path or (target_dir / f"{clean_stem}_{suffix}.mp4")
@@ -103,29 +69,21 @@ class VideoController:
                 )
             )
 
-            manifest_data = _load_existing_manifest(target_dir, req.audio_path)
+            manifest_data = load_existing_manifest(target_dir, req.audio_path)
             lyrics_text = ""
             leading_silence = 0.0
             if req.vocal_map and Path(req.vocal_map).exists():
                 try:
-                    vocal_data = json.loads(
-                        Path(req.vocal_map).read_text(encoding="utf-8")
-                    )
+                    vocal_data = json.loads(Path(req.vocal_map).read_text(encoding="utf-8"))
                     if isinstance(vocal_data, dict):
-                        lyrics_text = str(
-                            vocal_data.get("lyrics")
-                            or vocal_data.get("transcript")
-                            or ""
-                        )
+                        lyrics_text = str(vocal_data.get("lyrics") or vocal_data.get("transcript") or "")
                         active = vocal_data.get("vocal_active_segments") or []
                         if active:
                             leading_silence = float(active[0].get("start", 0.0) or 0.0)
                 except Exception:
                     pass
 
-            track_title = str(
-                manifest_data.get("title") or clean_stem.replace("_", " ").title()
-            )
+            track_title = str(manifest_data.get("title") or clean_stem.replace("_", " ").title())
             genre = str(manifest_data.get("genre") or "Electronic")
             is_remix = manifest_data.get("workflow") == "remix"
 
@@ -133,12 +91,8 @@ class VideoController:
                 track_name=track_title,
                 output_dir=target_dir,
                 master_wav_path=cleaned_wav
-                or (
-                    req.audio_path if req.audio_path.suffix.lower() == ".wav" else None
-                ),
-                master_mp3_path=(
-                    req.audio_path if req.audio_path.suffix.lower() == ".mp3" else None
-                ),
+                or (req.audio_path if req.audio_path.suffix.lower() == ".wav" else None),
+                master_mp3_path=(req.audio_path if req.audio_path.suffix.lower() == ".mp3" else None),
                 video_path=video_path,
                 genre=genre,
                 mood="High Energy",

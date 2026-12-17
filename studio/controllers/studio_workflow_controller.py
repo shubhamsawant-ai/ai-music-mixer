@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
-from studio.configs.studio_config import StudioWorkspaceConfig
+from studio.config.studio_config import StudioWorkspaceConfig
 from studio.services.ai_metadata_seo_service import generate_ai_release_package
 from studio.services.daw_mixer_engine import DawMixerEngine
 from studio.services.multi_track_mashup_service import MultiTrackMashupService

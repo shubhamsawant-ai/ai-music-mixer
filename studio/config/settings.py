@@ -32,5 +32,5 @@ VALID_VIDEO_MODES = (
     "cyber_grid",
     "solar_pulse",
     "mandalas_bloom",
-    "sonic_monolith"
+    "sonic_monolith",
 )

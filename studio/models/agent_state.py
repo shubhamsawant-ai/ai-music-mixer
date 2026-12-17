@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, Tuple
-from typing_extensions import TypedDict
+
 from pydantic import BaseModel, Field
+from typing_extensions import TypedDict
 
 
 class TrendBrief(BaseModel):
     """Structured production insights distilled from recent/viral track searches."""
+
     query: str
     reference_tracks: List[str] = Field(default_factory=list)
     target_bpm_range: Tuple[int, int] = (138, 150)
@@ -18,6 +20,7 @@ class TrendBrief(BaseModel):
 
 class TrackSpec(BaseModel):
     """Validated specification passed into CreateController or RemixController."""
+
     mode: Literal["create", "remix", "mashup"] = "create"
     slug: str
     title: str
@@ -46,6 +49,7 @@ class TrackSpec(BaseModel):
 
 class AudioMetrics(BaseModel):
     """Objective DSP & spectral features extracted from rendered master audio."""
+
     duration_sec: float
     detected_bpm: float
     bpm_delta: float
@@ -61,6 +65,7 @@ class AudioMetrics(BaseModel):
 
 class JudgeVerdict(BaseModel):
     """Structured pass/fail evaluation from Pre-Render or Post-Render Judge."""
+
     stage: Literal["pre_render", "post_render"]
     passed: bool
     score: float = Field(ge=0.0, le=10.0)
@@ -71,6 +76,7 @@ class JudgeVerdict(BaseModel):
 
 class MusicState(TypedDict, total=False):
     """Shared JSON-serializable LangGraph state persisted in SQLite checkpoints."""
+
     thread_id: str
     parent_thread_id: Optional[str]
     regen_scope: Literal["full", "spec_only", "audio_only"]

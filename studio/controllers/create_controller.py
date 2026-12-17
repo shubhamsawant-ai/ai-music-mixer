@@ -17,7 +17,7 @@ from studio.models.track import (
     TrackMetadata,
 )
 from studio.services.acestep_client import AceStepClient
-from studio.services.seo_service import SeoService
+from studio.services.release_seo_service import SeoService
 from studio.utils.prompt_builder import resolve_lyrics_and_prompt
 from studio.utils.system import keep_mac_awake, validate_cover_for_video
 
@@ -37,7 +37,7 @@ class CreateController:
         client = AceStepClient(req.acestep_url)
         models = client.require_healthy()
         has_base = any("base" in m.lower() for m in models)
-        from studio.orchestrator.style_utils import normalize_style
+        from studio.orchestrator.style_normalizer import normalize_style
 
         resolved_style, _ = normalize_style(
             req.style,
@@ -50,9 +50,7 @@ class CreateController:
         bpm = req.bpm or preset["bpm"]
         key_scale = req.key or preset["key"]
         steps = req.steps or (32 if has_base else 12)
-        target_lufs = (
-            req.target_lufs if req.target_lufs is not None else preset["target_lufs"]
-        )
+        target_lufs = req.target_lufs if req.target_lufs is not None else preset["target_lufs"]
         de_hiss_cutoff = float(preset.get("de_hiss_cutoff", DEFAULT_DEHISS_CUTOFF_HZ))
 
         prompt, lyrics, has_custom_lyrics = resolve_lyrics_and_prompt(
@@ -91,7 +89,7 @@ class CreateController:
         assert artifacts.track_dir is not None and artifacts.raw_wav is not None
 
         from studio.services.mastering_service import master_and_tag_track
-        from studio.services.visualizer_service import maybe_render_video
+        from studio.services.video_visualizer_service import render_video_if_requested
 
         meta = TrackMetadata(
             title=req.metadata.title or f"{req.style.replace('_', ' ').title()} Theme",
@@ -135,7 +133,7 @@ class CreateController:
             artifacts.mp3 = files["mp3"]
             artifacts.wav = files["wav"]
 
-            artifacts.video = maybe_render_video(
+            artifacts.video = render_video_if_requested(
                 options=req.video,
                 audio_path=files["wav"],
                 cover_path=req.metadata.cover_path,
@@ -194,9 +192,7 @@ class CreateController:
                 "cleanup_report": files.get("cleanup_report"),
                 "prompt": prompt,
                 "lyrics_file": str(req.lyrics_file) if req.lyrics_file else None,
-                "cover": (
-                    str(req.metadata.cover_path) if req.metadata.cover_path else None
-                ),
+                "cover": (str(req.metadata.cover_path) if req.metadata.cover_path else None),
                 "title": meta.title,
                 "artist": meta.artist,
                 "album": meta.album,

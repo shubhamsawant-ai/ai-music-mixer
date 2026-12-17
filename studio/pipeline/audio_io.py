@@ -103,9 +103,7 @@ def load_audio(
     return audio, out_sr
 
 
-def save_wav(
-    audio: np.ndarray, sr: int, output_path: Path | str, subtype: str = "PCM_24"
-) -> Path:
+def save_wav(audio: np.ndarray, sr: int, output_path: Path | str, subtype: str = "PCM_24") -> Path:
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     clean = np.clip(sanitize_audio(audio), -1.0, 1.0)
@@ -113,9 +111,7 @@ def save_wav(
     return out
 
 
-def export_mp3(
-    audio: np.ndarray, sr: int, output_path: Path | str, bitrate: str = "320k"
-) -> Path:
+def export_mp3(audio: np.ndarray, sr: int, output_path: Path | str, bitrate: str = "320k") -> Path:
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     clean = np.clip(sanitize_audio(audio), -1.0, 1.0)
