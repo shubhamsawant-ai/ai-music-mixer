@@ -82,7 +82,11 @@ def create_app(
     render_video_callable: VideoRenderFn = video_render_fn or adapter.render_video
     catalog = CatalogService(db_path=orchestrator.db_path.parent / "studio_catalog.sqlite")
     catalog.backfill_from_output_dir(Path(output_dir).resolve())
-    manager = RunManager(orchestrator, on_run_complete=catalog.upsert_track_from_state)
+
+    def on_run_complete(state: Dict[str, Any]) -> None:
+        catalog.upsert_track_from_state(state)
+
+    manager = RunManager(orchestrator, on_run_complete=on_run_complete)
     resolved_output = Path(output_dir).resolve()
     resolved_covers = Path(cover_dir).resolve()
     _raw_static = Path(static_dir) if static_dir is not None else (Path(__file__).resolve().parent / "static")
