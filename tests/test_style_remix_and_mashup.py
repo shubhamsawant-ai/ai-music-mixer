@@ -13,7 +13,7 @@ from studio.services.multi_track_mashup_service import (
     compute_pitch_shift_semitones,
     extract_song_lyric_lines,
 )
-from studio.services.studio_gate_service import StudioGateService
+from studio.services.session_gate_service import StudioGateService
 from studio.services.style_remix_service import StyleRemixService, probe_audio_duration_sec
 
 

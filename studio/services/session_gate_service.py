@@ -13,6 +13,7 @@ from studio.services.language_style_registry import MusicRegistryService, get_de
 from studio.services.multi_track_mashup_service import (
     MultiVocalMashupService,
 )
+from studio.services.daw_mixer_engine import DawMixerEngine
 from studio.services.reference_intake_service import (
     IntakeService,
 )
@@ -69,6 +70,7 @@ class StudioGateService(
             registry=self.registry,
         )
         self.fx_engine = fx_engine or get_default_fx_engine()
+        self.daw_engine = DawMixerEngine(fx_engine=self.fx_engine)
         self.flow_engine = flow_engine or SeamlessFlowEngine(
             output_dir=self.output_dir, fx_engine=self.fx_engine
         )

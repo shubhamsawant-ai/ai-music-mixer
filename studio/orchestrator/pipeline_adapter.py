@@ -9,6 +9,7 @@ from studio.helpers.pipeline_adapter_helpers import resolve_acestep_lang
 from studio.models.agent_state import MusicState, TrackSpec
 from studio.orchestrator.style_normalizer import normalize_style
 from studio.orchestrator.workflow_nodes import default_finalize_release
+from studio.services.thumbnail_service import generate_youtube_thumbnail
 from studio.utils.track_versions import (
     discover_versions,
     find_version_artifacts,
@@ -178,41 +179,72 @@ class StudioAdapter:
         cover_path: Optional[str] = None,
         duration: Optional[int] = None,
         version: Optional[int] = None,
+        master_wav: Optional[str] = None,
+        output_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Renders visualizer MP4 from an existing versioned or legacy mastered WAV."""
         base_slug = strip_version_suffix(slug)
         candidate_dirs: List[Path] = []
-        if version is not None:
-            candidate_dirs.append(self.output_dir / base_slug / version_folder_name(base_slug, int(version)))
-            candidate_dirs.append(self.output_dir / base_slug / f"v{int(version)}")
-        if "/" in str(slug):
-            candidate_dirs.append(self.output_dir / str(slug))
-        discovered = discover_versions(self.output_dir, base_slug)
-        if discovered:
-            candidate_dirs.append(Path(discovered[-1]["track_dir"]))
-        candidate_dirs.append(self.output_dir / slug)
-        candidate_dirs.append(self.output_dir / base_slug)
+        if master_wav:
+            resolved_master_wav = Path(master_wav).expanduser().resolve()
+            if not resolved_master_wav.is_file():
+                raise FileNotFoundError(f"Selected master WAV not found: '{resolved_master_wav}'.")
+            master_wav_path = resolved_master_wav
+            track_dir = Path(output_dir).expanduser().resolve() if output_dir else resolved_master_wav.parent
+        else:
+            if version is not None:
+                candidate_dirs.append(
+                    self.output_dir / base_slug / version_folder_name(base_slug, int(version))
+                )
+                candidate_dirs.append(self.output_dir / base_slug / f"v{int(version)}")
+                candidate_dirs.append(self.output_dir / f"{base_slug}_v{int(version)}")
+                matching_version = next(
+                    (item for item in discover_versions(self.output_dir, base_slug)
+                     if int(item.get("version") or 0) == int(version)),
+                    None,
+                )
+                if matching_version:
+                    candidate_dirs.append(Path(matching_version["track_dir"]))
+                if int(version) == 1:
+                    candidate_dirs.append(self.output_dir / base_slug)
+            else:
+                if "/" in str(slug):
+                    candidate_dirs.append(self.output_dir / str(slug))
+                discovered = discover_versions(self.output_dir, base_slug)
+                if discovered:
+                    candidate_dirs.append(Path(discovered[-1]["track_dir"]))
+                candidate_dirs.extend((self.output_dir / slug, self.output_dir / base_slug))
 
-        track_dir: Optional[Path] = None
-        master_wav: Optional[Path] = None
-        for d in candidate_dirs:
-            arts = find_version_artifacts(d)
-            if arts["master_wav"] and Path(arts["master_wav"]).is_file():
-                track_dir = d
-                master_wav = Path(arts["master_wav"])
-                break
+            track_dir = None
+            master_wav_path = None
+            for candidate_dir in dict.fromkeys(candidate_dirs):
+                arts = find_version_artifacts(candidate_dir)
+                candidate_master = Path(arts["master_wav"]) if arts["master_wav"] else None
+                if candidate_master and candidate_master.is_file():
+                    track_dir = candidate_dir
+                    master_wav_path = candidate_master
+                    break
 
-        if not master_wav or not track_dir:
-            raise FileNotFoundError(
-                f"Master WAV not found for '{slug}' (checked v<N> subdirs and root folder)"
-            )
+            if not master_wav_path or not track_dir:
+                version_note = f" v{version}" if version is not None else ""
+                raise FileNotFoundError(
+                    f"Master WAV not found for '{base_slug}'{version_note}; "
+                    "checked only the requested version directories."
+                )
+
+        if master_wav_path is None or track_dir is None:
+            raise FileNotFoundError(f"Unable to resolve the selected audio/version for '{base_slug}'.")
 
         cmd = [
             self.python_bin,
             str(self.project_root / "main.py"),
             "video",
             "--audio",
-            str(master_wav),
+            str(master_wav_path),
+            "--out",
+            str(track_dir / f"{master_wav_path.stem}_{mode}{'_vertical' if vertical else ''}.mp4"),
+            "--output-dir",
+            str(self.output_dir),
             "--mode",
             mode,
             "--fps",
@@ -222,8 +254,16 @@ class StudioAdapter:
             cmd.append("--vertical")
 
         resolved_cover = self._resolve_cover_path(cover_path) or self._resolve_cover_path(f"{base_slug}.png")
-        if resolved_cover:
-            cmd.extend(["--cover", resolved_cover])
+        if not resolved_cover:
+            generated_cover = generate_youtube_thumbnail(
+                cover_dir=track_dir,
+                filename=f"{base_slug}_video_cover.jpg",
+                title=base_slug.replace("_", " "),
+                subtitle="OFFICIAL MUSIC VIDEO",
+                accent_tag=mode.replace("_", " "),
+            )
+            resolved_cover = str(track_dir / generated_cover["filename"])
+        cmd.extend(["--cover", resolved_cover])
 
         if duration is not None:
             cmd.extend(["--duration", str(int(duration))])
@@ -235,7 +275,8 @@ class StudioAdapter:
             "mode": mode,
             "vertical": vertical,
             "fps": fps,
-            "cover_path": cover_path,
+            "cover_path": resolved_cover,
+            "master_wav": str(master_wav_path),
             "video_mp4": str(mp4_candidates[0]) if mp4_candidates else "",
             "cli_stdout_tail": stdout.strip()[-600:],
         }

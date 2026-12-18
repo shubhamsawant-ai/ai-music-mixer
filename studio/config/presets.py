@@ -304,6 +304,104 @@ REMIX_PRESETS: Dict[str, Dict[str, Any]] = {
         ),
         "cover_strength": 0.68,
     },
+    "bhojpuri_dj_hype": {
+        "label": "Bhojpuri DJ Hype Trap",
+        "bpm": 132,
+        "key": "F minor",
+        "target_lufs": -9.5,
+        "de_hiss_cutoff": 14000,
+        "cover_strength": 0.55,
+        "instruments": (
+            "hard distorted 808 sub bass, punchy trap kick, dholak, snappy claps, "
+            "trap hi-hat rolls, metallic percussion, bold synth brass stabs, "
+            "banjo plucks, shehnai accents"
+        ),
+        "prompt": (
+            "aggressive desi hype trap Bhojpuri DJ remix, 132 BPM, F minor, "
+            "hard distorted 808 sub bass, punchy trap kick, crisp dholak and snappy clap groove, "
+            "sharp metallic percussion, bold synth brass stabs, high-energy festival drop, "
+            "upfront clear Bhojpuri vocal presence, clean low-end separation, "
+            "no muddiness, no harsh screeching"
+        ),
+        "mix_prompt": (
+            "crisp clear Bhojpuri vocals centered upfront in the mix, "
+            "punchy tight 808 and kick impact with clean sidechain room, "
+            "sharp percussive transients, wide stereo synth stabs, "
+            "controlled headroom with -1 dBTP ceiling, no clipping or pumping"
+        ),
+    },
+    "bhojpuri_bass_quake": {
+        "label": "Bhojpuri Heavy Bass Trap",
+        "bpm": 128,
+        "key": "D minor",
+        "target_lufs": -9.8,
+        "de_hiss_cutoff": 13500,
+        "cover_strength": 0.50,
+        "instruments": (
+            "deep rumbling 808 sub bass, tight punchy kick, dhol, tabla accents, "
+            "trap hi-hat rolls, crisp snare, dark gritty synth leads, "
+            "low brass hits, muted banjo riffs"
+        ),
+        "prompt": (
+            "heavy desi bass trap Bhojpuri DJ mix, 128 BPM, D minor, "
+            "deep rumbling 808 sub bass, tight punchy kick, crisp dhol and tabla accents "
+            "blended with trap hi-hat rolls, dark gritty synth leads, aggressive street dance bounce, "
+            "clear upfront Bhojpuri vocals, clean bass separation, no muddiness"
+        ),
+        "mix_prompt": (
+            "upfront clear Bhojpuri lead vocal with crisp articulation, "
+            "heavy controlled 808 sub bass locked to kick transient, clean mid-bass clarity, "
+            "sharp hi-hats and claps, balanced loud club mix without distortion or pumping"
+        ),
+    },
+    "bhojpuri_club_dhol": {
+        "label": "Bhojpuri Aggressive Club Dhol",
+        "bpm": 128,
+        "key": "E minor",
+        "target_lufs": -9.5,
+        "de_hiss_cutoff": 14500,
+        "cover_strength": 0.55,
+        "instruments": (
+            "four-on-the-floor club kick, energetic dhol, dholak groove, "
+            "tight rolling sub bassline, crisp claps, open hi-hats, "
+            "bright festival synth leads, tumbi riffs, brassy stabs, sweep risers"
+        ),
+        "prompt": (
+            "aggressive desi DJ club Bhojpuri remix, 128 BPM, E minor, "
+            "driving four-on-the-floor club kick, energetic dhol and dholak groove, "
+            "tight rolling bassline, crisp claps and risers, bright festival synth hooks, "
+            "high-voltage dancefloor energy, crisp upfront Bhojpuri vocal clarity, clean mix"
+        ),
+        "mix_prompt": (
+            "clear upfront Bhojpuri vocals cutting cleanly over the beat, "
+            "punchy club kick and dhol transient with tight bass control, bright crisp percussion, "
+            "wide energetic stereo mix, clean headroom, no harshness"
+        ),
+    },
+    "bhojpuri_phonk_rave": {
+        "label": "Bhojpuri Phonk Rave",
+        "bpm": 136,
+        "key": "C# minor",
+        "target_lufs": -10.0,
+        "de_hiss_cutoff": 14000,
+        "cover_strength": 0.48,
+        "instruments": (
+            "hard distorted bassline, punchy rave kick, gritty metallic cowbell melody, "
+            "sharp metallic percussion stabs, distorted 808, crisp hi-hats, "
+            "dark rave synth pads, aggressive dholak accents"
+        ),
+        "prompt": (
+            "aggressive phonk rave Bhojpuri DJ flip, 136 BPM, C# minor, "
+            "hard distorted bassline and punchy rave kick, gritty cowbell and metallic percussive stabs, "
+            "intense dark rave energy, crisp upfront Bhojpuri vocals, tight rhythmic drive, "
+            "clean low-end control, no muddiness"
+        ),
+        "mix_prompt": (
+            "crisp clear Bhojpuri vocals prominent in the mix, "
+            "heavy controlled bass and punchy kick without clipping, sharp rhythmic transients, "
+            "dark wide stereo energy, clean headroom, no harsh pumping"
+        ),
+    },
 }
 
 # --- Zero-Input Creator Presets (Text-to-Music from Scratch) ---
@@ -781,6 +879,89 @@ CREATE_PRESETS: Dict[str, Dict[str, Any]] = {
             "[Instrumental - Full peak-energy club climax, layered supersaw chords, heavy sidechained bass bounce, driving dhol percussion]\n\n"
             "[Outro]\n"
             "[Instrumental - DJ mix-out groove, steady 4-on-the-floor kick, fading synth echo, clean percussion tail]"
+        ),
+    },
+    "bhojpuri_dj_hype": {
+        "bpm": 132,
+        "key": "F minor",
+        "target_lufs": -9.5,
+        "genre": "Bhojpuri DJ Hype Trap",
+        "default_voice": "upfront clear Bhojpuri vocal with energetic hype delivery",
+        "de_hiss_cutoff": 14000.0,
+        "prompt": (
+            "aggressive desi hype trap Bhojpuri DJ mix, 132 BPM, F minor, hard distorted 808 sub bass, "
+            "punchy trap kick, crisp dholak and snappy clap groove, sharp metallic percussion, "
+            "bold synth brass stabs, high-energy festival drop, upfront clear Bhojpuri vocal presence, "
+            "clean low-end separation, no muddiness, no harsh screeching"
+        ),
+        "structure": (
+            "[Intro - punchy dholak pulse and rising trap hi-hats]\n\n"
+            "[Verse - upfront Bhojpuri vocal over tight 808 sub and crisp clap groove]\n\n"
+            "[Build-up - accelerating snare roll, synth brass tension, and rising filter sweep]\n\n"
+            "[Drop - hard distorted 808 bass drop, heavy trap kick, and aggressive desi groove]\n\n"
+            "[Outro - fading 808 tail and crisp DJ percussion outro]"
+        ),
+    },
+    "bhojpuri_bass_quake": {
+        "bpm": 128,
+        "key": "D minor",
+        "target_lufs": -9.8,
+        "genre": "Bhojpuri Heavy Bass Trap",
+        "default_voice": "clear upfront Bhojpuri lead vocal with punchy articulation",
+        "de_hiss_cutoff": 13500.0,
+        "prompt": (
+            "heavy desi bass trap Bhojpuri DJ mix, 128 BPM, D minor, deep rumbling 808 sub bass, "
+            "tight punchy kick, crisp dhol and tabla accents blended with trap hi-hat rolls, "
+            "dark gritty synth leads, aggressive street dance bounce, clear upfront Bhojpuri vocals, "
+            "clean bass separation, no muddiness"
+        ),
+        "structure": (
+            "[Intro - deep rumbling 808 sub pulse and dark tabla hit]\n\n"
+            "[Verse - clear Bhojpuri vocal delivery with street trap bounce and crisp hats]\n\n"
+            "[Build-up - tense synth riser, dhol roll buildup, and low-end swell]\n\n"
+            "[Drop - heavy bass quake drop, punchy kick, and gritty synth hook]\n\n"
+            "[Outro - sub-bass decay and clean DJ outro]"
+        ),
+    },
+    "bhojpuri_club_dhol": {
+        "bpm": 128,
+        "key": "E minor",
+        "target_lufs": -9.5,
+        "genre": "Bhojpuri Aggressive Club Dhol",
+        "default_voice": "crisp upfront Bhojpuri vocal cutting cleanly over club groove",
+        "de_hiss_cutoff": 14500.0,
+        "prompt": (
+            "aggressive desi DJ club Bhojpuri remix, 128 BPM, E minor, driving four-on-the-floor club kick, "
+            "energetic dhol and dholak groove, tight rolling bassline, crisp claps and risers, "
+            "bright festival synth hooks, high-voltage dancefloor energy, crisp upfront Bhojpuri vocal clarity, "
+            "clean mix"
+        ),
+        "structure": (
+            "[Intro - energetic dholak groove and four-on-the-floor club kick]\n\n"
+            "[Verse - crisp Bhojpuri vocal over driving bassline and sharp claps]\n\n"
+            "[Build-up - bright festival synth chords, snare build, and riser swell]\n\n"
+            "[Drop - high-voltage club dhol drop, punchy kick, and synth lead hook]\n\n"
+            "[Outro - rolling bass and dhol groove DJ outro]"
+        ),
+    },
+    "bhojpuri_phonk_rave": {
+        "bpm": 136,
+        "key": "C# minor",
+        "target_lufs": -10.0,
+        "genre": "Bhojpuri Phonk Rave",
+        "default_voice": "crisp clear Bhojpuri vocal with raw rave presence",
+        "de_hiss_cutoff": 14000.0,
+        "prompt": (
+            "aggressive phonk rave Bhojpuri DJ flip, 136 BPM, C# minor, hard distorted bassline "
+            "and punchy rave kick, gritty cowbell and metallic percussive stabs, intense dark rave energy, "
+            "crisp upfront Bhojpuri vocals, tight rhythmic drive, clean low-end control, no muddiness"
+        ),
+        "structure": (
+            "[Intro - metallic cowbell motif and dark rave sub pulse]\n\n"
+            "[Verse - clear Bhojpuri vocal over distorted bass groove and crisp percussion]\n\n"
+            "[Build-up - filtered rave synth tension, rising percussion roll, and dark swell]\n\n"
+            "[Drop - aggressive phonk rave drop, hard kick, and driving low-end]\n\n"
+            "[Outro - distorted sub tail and rhythmic rave fade]"
         ),
     },
 }

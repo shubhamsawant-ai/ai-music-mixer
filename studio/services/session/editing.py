@@ -10,12 +10,15 @@ from studio.helpers.session_gate_helpers import (
     normalize_sections_timeline,
 )
 from studio.models.session import (
+    DawBus,
     DirectorCommandRequest,
+    SessionLayer,
     SessionApprovalRequest,
     SessionManifest,
     SessionPatchRequest,
     SessionRevision,
 )
+from studio.models.daw_mixer_models import DawBusPatch, DawChannelStripPatch
 from studio.services.reference_intake_service import (
     infer_musical_cues_from_text,
 )
@@ -25,6 +28,39 @@ logger = logging.getLogger("momentumfx.gate")
 
 class SessionEditingMixin:
     """Manual edits, director commands and approval."""
+
+    def update_daw_channel_strip(self, session_id: str, layer_id: str, updates: Dict[str, Any]) -> SessionManifest:
+        manifest = self.store.get(session_id)
+        if manifest is None:
+            raise FileNotFoundError(f"Session '{session_id}' not found.")
+
+        layer_index = next((i for i, layer in enumerate(manifest.layers) if layer.id == layer_id), None)
+        if layer_index is None:
+            raise FileNotFoundError(f"Session layer '{layer_id}' not found.")
+        unknown = set(updates) - DawChannelStripPatch.model_fields.keys()
+        if unknown:
+            raise ValueError(f"Unsupported channel-strip field(s): {', '.join(sorted(unknown))}.")
+
+        layer = manifest.layers[layer_index]
+        manifest.layers[layer_index] = SessionLayer.model_validate({**layer.model_dump(), **updates})
+        return self._run_gate_and_save(manifest, trigger=f"daw_channel_update:{layer_id}")
+
+    def update_daw_bus(self, session_id: str, bus_id: str, updates: Dict[str, Any]) -> SessionManifest:
+        manifest = self.store.get(session_id)
+        if manifest is None:
+            raise FileNotFoundError(f"Session '{session_id}' not found.")
+
+        manifest.buses = self.daw_engine.ensure_buses(manifest.buses)
+        bus_index = next((i for i, bus in enumerate(manifest.buses) if bus.id == bus_id), None)
+        if bus_index is None:
+            raise FileNotFoundError(f"DAW bus '{bus_id}' not found.")
+        unknown = set(updates) - DawBusPatch.model_fields.keys()
+        if unknown:
+            raise ValueError(f"Unsupported bus field(s): {', '.join(sorted(unknown))}.")
+
+        bus = manifest.buses[bus_index]
+        manifest.buses[bus_index] = DawBus.model_validate({**bus.model_dump(), **updates})
+        return self._run_gate_and_save(manifest, trigger=f"daw_bus_update:{bus_id}")
 
     def _run_gate_and_save(self, manifest: SessionManifest, *, trigger: str) -> SessionManifest:
         manifest.approved_for_render = False

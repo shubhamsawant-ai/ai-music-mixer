@@ -14,7 +14,7 @@ from studio.cockpit.cover_overrides import build_cover_override_store
 from studio.cockpit.disk_runs import build_disk_run_loader
 from studio.cockpit.routes.assistant import register_assistant_routes
 from studio.cockpit.routes.deletion import register_deletion_routes
-from studio.cockpit.routes.fx import register_fx_routes
+from studio.cockpit.routes.daw_mixer import register_daw_mixer_routes
 from studio.cockpit.routes.library import register_library_routes
 from studio.cockpit.routes.mashup_registry import (
     register_mashup_registry_routes,
@@ -132,6 +132,7 @@ def create_app(
         output_dir=output_dir,
         resolved_covers=resolved_covers,
         save_cover_override=save_cover_override,
+        llm_router=llm_router,
     )
     register_library_routes(
         app=app,
@@ -160,7 +161,7 @@ def create_app(
     register_release_routes(
         app=app,
         orchestrator=orchestrator,
-        video_render_fn=video_render_fn,
+        video_render_fn=render_video_callable,
         output_dir=Path(output_dir),
         load_disk_run=load_disk_run,
         read_overrides=read_cover_overrides,
@@ -207,7 +208,7 @@ def create_app(
         write_overrides=write_cover_overrides,
     )
 
-    register_fx_routes(app=app)
+    register_daw_mixer_routes(app=app)
 
     return app
 

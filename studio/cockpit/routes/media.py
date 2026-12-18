@@ -15,7 +15,7 @@ from studio.models.schemas_models import (
     GenerateThumbnailRequest,
     UpdateCoverRequest,
 )
-from studio.services.thumbnail_service import generate_youtube_thumbnail
+from studio.services.thumbnail_service import ThumbnailPromptError, generate_youtube_thumbnail
 from studio.utils.track_versions import (
     resolve_cover_file,
     strip_version_suffix,
@@ -24,7 +24,9 @@ from studio.utils.track_versions import (
 logger = logging.getLogger("MFX.cockpit")
 
 
-def register_media_routes(*, app, cover_dir, orchestrator, output_dir, resolved_covers, save_cover_override):
+def register_media_routes(
+    *, app, cover_dir, orchestrator, output_dir, resolved_covers, save_cover_override, llm_router
+):
     """Cover art, thumbnails and output file endpoints."""
 
     @app.post("/api/runs/{thread_id}/cover")
@@ -55,17 +57,28 @@ def register_media_routes(*, app, cover_dir, orchestrator, output_dir, resolved_
         _, resolved_cover = resolve_cover_file(
             req.cover_path, project_root=project_root, cover_dir=Path(cover_dir)
         )
+        llm_fn = llm_router.active_callable()
+        llm_info = llm_router.get_info()
+        selected_model = "/".join(
+            part for part in (llm_info.get("provider"), llm_info.get("model")) if part
+        )
         try:
             result = generate_youtube_thumbnail(
                 cover_dir=Path(cover_dir),
                 filename=req.filename,
                 title=req.title,
+                concept=req.concept,
+                style=req.style,
                 subtitle=req.subtitle,
                 accent_tag=req.accent_tag,
                 bpm=req.bpm,
                 category=req.category,
                 source_cover_path=resolved_cover,
+                llm_fn=llm_fn,
+                prompt_model=selected_model,
             )
+        except ThumbnailPromptError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Thumbnail generation failed: {exc}") from exc
 

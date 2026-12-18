@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
+
 from studio.models.session import ArrangementSection, SessionCreateRequest
-from studio.services.studio_gate_service import StudioGateService
+from studio.orchestrator.ai_assistant import prepare_lyric_prompt, suggest_lyrics
+from studio.services.session_gate_service import StudioGateService
 from studio.services.track_creation_service import (
     TrackCreationService,
     generate_idea_aligned_prompt,
@@ -84,3 +87,146 @@ def test_creation_modes_language_and_prompts(gate_service: StudioGateService) ->
         SessionCreateRequest(concept="aggressive heavy drift phonk rave", allow_network=False)
     )
     assert manifest.spec.master_bpm >= 138.0
+
+
+def test_lyrics_prompt_uses_title_and_arrangement_context(monkeypatch) -> None:
+    import studio.services.track_creation_service as creation_module
+
+    captured = {}
+
+    def fake_prepare_lyric_prompt(**kwargs):
+        captured["prepared"] = kwargs
+        return "The narrator waits at a station and chooses to leave."
+
+    def fake_suggest_lyrics(**kwargs):
+        captured["generation"] = kwargs
+        return {"lyrics_text": "[Verse 1]\nRain on the station glass", "voice_suggestion": "warm vocal"}
+
+    monkeypatch.setattr(creation_module, "prepare_lyric_prompt", fake_prepare_lyric_prompt)
+    monkeypatch.setattr(creation_module, "suggest_lyrics", fake_suggest_lyrics)
+    service = TrackCreationService(llm_fn=lambda _system, _payload: "{}")
+    sections = [
+        ArrangementSection(
+            id="verse_1",
+            name="Verse 1",
+            bars=8,
+            energy=0.5,
+            lyrics_cue="A late-night train platform",
+        )
+    ]
+
+    service.build_structured_script(
+        title="Last Train Home",
+        concept="someone deciding whether to leave",
+        style="indie_electronic",
+        style_label="Indie Electronic",
+        language="en",
+        language_label="English",
+        bpm=112,
+        voice_type="female",
+        sections=sections,
+    )
+
+    assert captured["prepared"]["concept"] == "someone deciding whether to leave"
+    assert "[Verse 1] 8 bars" in captured["prepared"]["section_plan"]
+    assert "A late-night train platform" in captured["prepared"]["section_plan"]
+    assert "The narrator waits at a station" in captured["generation"]["instruction"]
+
+
+def test_prepare_lyric_prompt_builds_brief_from_track_concept() -> None:
+    prompts = {}
+
+    def fake_llm(system_prompt: str, user_payload: str) -> str:
+        prompts["system"] = system_prompt
+        prompts["payload"] = json.loads(user_payload)
+        return json.dumps({"creative_brief": "A guarded narrator slowly chooses to leave."})
+
+    brief = prepare_lyric_prompt(
+        title="Last Train Home",
+        concept="someone deciding whether to leave",
+        style="indie_electronic",
+        style_label="Indie Electronic",
+        bpm=112,
+        lang="en",
+        language_label="English",
+        voice_type="female",
+        section_plan="[Verse 1] 8 bars, cue: A late-night train platform",
+        llm_fn=fake_llm,
+    )
+
+    assert brief == "A guarded narrator slowly chooses to leave."
+    assert prompts["payload"]["concept"] == "someone deciding whether to leave"
+    assert "Do not write lyrics" in prompts["system"]
+
+
+def test_suggest_lyrics_prompt_requests_natural_original_writing() -> None:
+    prompts = {}
+
+    def fake_llm(system_prompt: str, user_payload: str) -> str:
+        prompts["system"] = system_prompt
+        prompts["payload"] = json.loads(user_payload)
+        return json.dumps(
+            {
+                "lyrics_text": "[Verse 1]\nStreetlights blur in the rain",
+                "voice_suggestion": "intimate, clear vocal",
+                "hook_options": ["Take the last train home"],
+            }
+        )
+
+    result = suggest_lyrics(mood="leaving home", llm_fn=fake_llm)
+
+    assert result["lyrics_text"].startswith("[Verse 1]")
+    assert "concrete details" in prompts["system"]
+    assert "vary line length" in prompts["system"]
+
+
+def test_lyrics_use_the_selected_runtime_model(monkeypatch, tmp_path) -> None:
+    import studio.orchestrator.llm_client as llm_client
+
+    monkeypatch.setattr(llm_client, "load_dotenv_if_present", lambda: None)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(
+        llm_client,
+        "probe_ollama_models",
+        lambda _url: (True, ["deepseek-r1:14b", "selected-ollama-model"]),
+    )
+    built_models = []
+    llm_calls = []
+
+    def selected_model(system_prompt: str, payload: str) -> str:
+        llm_calls.append((system_prompt, payload))
+        if "creative director" in system_prompt.lower():
+            return json.dumps({"creative_brief": "A vivid, concept-led lyric brief."})
+        return json.dumps(
+            {
+                "lyrics_text": "[Verse 1]\nRain on the station glass\n\n[Chorus]\nI choose the road ahead",
+                "voice_suggestion": "warm clear vocal",
+                "hook_options": ["I choose the road ahead"],
+            }
+        )
+
+    def build_ollama(model: str, base_url: str):
+        built_models.append(model)
+        return selected_model
+
+    monkeypatch.setattr(llm_client, "build_ollama_callable", build_ollama)
+    router = llm_client.RuntimeLLMRouter(auto_detect=False, settings_path=tmp_path / "llm.json")
+    router.select("ollama", "selected-ollama-model", persist=False)
+
+    lyrics, voice = TrackCreationService().build_structured_script(
+        title="Last Train Home",
+        concept="A late-night journey toward a new beginning.",
+        style="indie_electronic",
+        style_label="Indie Electronic",
+        language="en",
+        language_label="English",
+        bpm=112,
+        voice_type="female",
+        sections=[ArrangementSection(id="verse", name="Verse 1", bars=8, energy=0.5)],
+        llm_fn=router,
+    )
+
+    assert lyrics.startswith("[Verse 1]")
+    assert voice == "warm clear vocal"
+    assert built_models == ["selected-ollama-model"]
+    assert len(llm_calls) == 2

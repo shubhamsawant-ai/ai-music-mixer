@@ -118,10 +118,22 @@ class SessionLayer(BaseModel):
     start_sec: float = 0.0
     end_sec: Optional[float] = None
     target_offset_sec: float = 0.0
+    trim_db: float = 0.0
+    phase_invert: bool = False
+    hpf_hz: float = 80.0
+    deesser_amount: float = Field(default=0.0, ge=0.0, le=1.0)
+    deesser_freq_hz: float = Field(default=6500.0, ge=3500.0, le=11000.0)
+    eq_low_db: float = Field(default=0.0, ge=-12.0, le=12.0)
+    eq_mid_db: float = Field(default=0.0, ge=-12.0, le=12.0)
+    eq_high_db: float = Field(default=0.0, ge=-12.0, le=12.0)
+    comp_threshold_db: float = Field(default=-18.0, ge=-40.0, le=0.0)
+    comp_ratio: float = Field(default=1.0, ge=1.0, le=12.0)
     gain_db: float = 0.0
     pan: float = 0.0
     muted: bool = False
     solo: bool = False
+    bus_id: str = ""
+    sends: Dict[str, float] = Field(default_factory=lambda: {"aux_reverb": -18.0, "aux_delay": -24.0})
     detected_bpm: Optional[float] = None
     detected_key: Optional[str] = None
     stretch_ratio: float = 1.0

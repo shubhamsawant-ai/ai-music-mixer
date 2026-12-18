@@ -101,6 +101,8 @@ export function VisualizerCard({
       const res = await studioApi.generateThumbnail({
         filename: outName,
         title: hookTitle.trim() || spec.title || "MFX MIX",
+        concept: spec.prompt || "",
+        style: spec.style || "",
         subtitle: softSub.trim(),
         accent_tag: accentTag.trim(),
         bpm: spec.bpm || null,
@@ -111,7 +113,11 @@ export function VisualizerCard({
       });
       onChangeSpec({ thumbnail_path: res.path });
       setImgNonce(Date.now());
-      notify(`Generated 16:9 thumbnail: ${res.path}`);
+      notify(
+        `Generated 16:9 thumbnail: ${res.path}${
+          res.prompt_model ? ` (art direction by ${res.prompt_model})` : ""
+        }`,
+      );
     } catch (err) {
       notify(`Thumbnail generation failed: ${(err as Error).message}`);
     } finally {

@@ -3,8 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from studio.services.ai_metadata_seo_service import generate_ai_release_package
-from studio.services.intake_service import build_three_minute_arrangement, infer_musical_cues_from_text
-from studio.services.music_registry import MusicRegistryService
+from studio.services.language_style_registry import MusicRegistryService
+from studio.services.reference_intake_service import (
+    build_three_minute_arrangement,
+    infer_musical_cues_from_text,
+)
 
 
 def test_registry_intake_and_release_package(

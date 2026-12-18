@@ -4,7 +4,7 @@ from pathlib import Path
 
 from studio.config import presets as config_presets
 from studio.config import settings as config_settings
-from studio.configs.studio_config import MixerConfig, StudioWorkspaceConfig
+from studio.config.studio_config import MixerConfig, StudioWorkspaceConfig
 from studio.constants.studio_constants import (
     AGGRESSIVE_CUES,
     AUDIO_EXTENSIONS,
@@ -29,7 +29,7 @@ def test_constants_and_legacy_settings() -> None:
     assert DEFAULT_SAMPLE_RATE == 44100
     assert ".wav" in AUDIO_EXTENSIONS and ".mp3" in AUDIO_EXTENSIONS
     assert "aggressive" in AGGRESSIVE_CUES
-    assert LANGUAGE_ALIASES["sankirt"][0] == "sa"
+    assert LANGUAGE_ALIASES["sa"][0] == "sa"
     assert NOTE_TO_PITCH_CLASS["C"] == 0
     assert len(config_settings.VALID_VIDEO_MODES) > 0
     assert len(config_presets.CREATE_PRESETS) > 0

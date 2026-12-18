@@ -35,6 +35,8 @@ def register_daw_mixer_routes(*, app: FastAPI, fx_engine: Optional[FxEngineServi
             return _gate().update_daw_channel_strip(session_id, layer_id, updates).model_dump(mode="json")
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.patch("/api/sessions/{session_id}/daw/bus/{bus_id}")
     def patch_daw_bus(session_id: str, bus_id: str, req: DawBusPatch):
@@ -43,3 +45,5 @@ def register_daw_mixer_routes(*, app: FastAPI, fx_engine: Optional[FxEngineServi
             return _gate().update_daw_bus(session_id, bus_id, updates).model_dump(mode="json")
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc

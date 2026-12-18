@@ -42,6 +42,51 @@ def _extract_json(raw: str) -> Dict[str, Any]:
     return parsed
 
 
+def prepare_lyric_prompt(
+    *,
+    title: str,
+    concept: str,
+    style: str,
+    style_label: str,
+    bpm: int,
+    lang: str,
+    language_label: str,
+    voice_type: str,
+    section_plan: str,
+    llm_fn: Optional[LLMJudgeFn] = None,
+) -> str:
+    """Turns track details into a concise, concept-specific songwriting brief."""
+    caller = require_llm(llm_fn)
+    system_prompt = (
+        "You are a songwriting creative director. Turn the supplied track details into a concise, "
+        "specific creative brief for a lyricist. Derive the point of view, emotional movement, imagery, "
+        "and hook direction from the user's concept; do not introduce a conflicting story. "
+        "Respect the requested language, vocal type, style, tempo, and section plan. "
+        "Do not write lyrics, hooks, slogans, or sample lines. Never imitate a named artist or existing song. "
+        'Return strict JSON: {"creative_brief": str}.'
+    )
+    payload = json.dumps(
+        {
+            "title": title,
+            "concept": concept,
+            "style": style,
+            "style_label": style_label,
+            "bpm": bpm,
+            "language_code": lang,
+            "language_label": language_label,
+            "voice_type": voice_type,
+            "section_plan": section_plan,
+        },
+        ensure_ascii=False,
+    )
+
+    parsed = _extract_json(caller(system_prompt, payload))
+    brief = str(parsed.get("creative_brief") or "").strip()
+    if not brief:
+        raise RuntimeError("LLM returned an empty creative_brief.")
+    return brief
+
+
 def suggest_lyrics(
     mood: str,
     bpm: int = 148,
@@ -58,12 +103,17 @@ def suggest_lyrics(
     system_prompt = (
         "You are an elite electronic & Indian fusion lyricist writing original ACE-Step 1.5 lyrics. "
         "Rules:\n"
-        "1. Write completely original lyrics tailored to the user's exact mood, style, language, and instruction.\n"
-        "2. Put a blank line before every [Section] header ([Intro], [Verse 1], [Pre-Chorus], [Build-up 1], [Drop 1], [Breakdown], [Drop 2], [Outro]).\n"
-        "3. Put [Instrumental] inside pure instrumental intro/drop/outro blocks.\n"
-        "4. Use parentheses (...) for layered backing vocals or crowd chants.\n"
-        "5. Match syllable pacing to BPM: for BPM >= 140, keep lines punchy (4-8 syllables) for tight rhythmic lock.\n"
-        "6. Never copy copyrighted songs.\n"
+        "1. Write completely original lyrics tailored to the user's exact title, concept, style, language, and instruction.\n"
+        "2. Make the writing feel lived-in: use a few concrete details, natural phrasing, and a clear emotional progression; "
+        "avoid generic filler, stock inspirational lines, and forced metaphors.\n"
+        "3. Write idiomatically in the requested language. Do not translate word-for-word, switch languages, or "
+        "romanize unless the request asks for it.\n"
+        "4. Make the hook memorable, easy to sing, and connected to the verses. Keep lines rhythmically natural at "
+        "the requested BPM; vary line length instead of forcing a fixed syllable count or rhyme scheme.\n"
+        "5. Follow the supplied section plan and put a blank line before every [Section] header. Use [Instrumental] "
+        "inside sections explicitly intended to be instrumental.\n"
+        "6. Use parentheses (...) only for purposeful backing vocals or crowd responses.\n"
+        "7. Never copy copyrighted songs or imitate a specific artist.\n"
         "Return strict JSON with keys: lyrics_text (str), voice_suggestion (str), "
         "hook_options (list[str] of 3 original hook/chant lines)."
     )

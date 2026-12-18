@@ -31,6 +31,10 @@ def register_creation_routes(
             style_label=style_label,
         )
         llm_fn = llm_getter() if callable(llm_getter) else gate_service.llm_fn
+        router = getattr(app.state, "llm_router", None)
+        if router is not None:
+            llm_fn = router
+
         lyrics_text, voice_desc = creation_svc.build_structured_script(
             title=req.title,
             concept=req.concept,
@@ -46,7 +50,6 @@ def register_creation_routes(
         verifiers = []
         if callable(llm_fn):
             verifiers.append(("primary_llm", llm_fn))
-        router = getattr(app.state, "llm_router", None)
         if router is not None and req.verify_with_models:
             for m_name in req.verify_with_models:
                 try:

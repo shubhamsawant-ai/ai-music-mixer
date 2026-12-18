@@ -89,7 +89,7 @@ source .venv/bin/activate
 
 # Syntax check & test suite
 python3 -m py_compile studio/models/session.py studio/services/mashup_service.py studio/services/studio_gate_service.py studio/cockpit/api.py
-python3 -m pytest tests/test_milestone*.py -v
+python3 -m pytest tests/test*.py -v
 
 # Start API server on port 8765
 python3 -m studio.cockpit.api

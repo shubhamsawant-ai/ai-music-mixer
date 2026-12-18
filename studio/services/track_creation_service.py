@@ -8,7 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from studio.constants.track_creation_constants import LANGUAGE_ALIASES
 from studio.helpers.track_creation_helpers import language_native_fallback_lyrics
 from studio.models.session import ArrangementSection, CreationMode, SessionCreateRequest
-from studio.orchestrator.ai_assistant import _extract_json, suggest_lyrics
+from studio.orchestrator.ai_assistant import _extract_json, prepare_lyric_prompt, suggest_lyrics
 from studio.services.reference_intake_service import contains_raw_url
 
 logger = logging.getLogger("momentumfx.creation")
@@ -250,16 +250,50 @@ class TrackCreationService:
         extra_verifiers: Optional[Sequence[Tuple[str, Callable[[str, str], str]]]] = None,
     ) -> Tuple[str, str]:
         caller = llm_fn or self.llm_fn
+
         clean_theme = concept.strip() if concept.strip() and not contains_raw_url(concept) else title
         lang_code, canon_label, lang_rule = resolve_language_profile(language, language_label)
+        section_plan = "\n".join(
+            f"[{section.name}] {section.bars} bars"
+            + (f", energy {section.energy:.1f}" if section.energy is not None else "")
+            + (
+                f", cue: {section.lyrics_cue or section.mood_note}"
+                if section.lyrics_cue or section.mood_note
+                else ""
+            )
+            for section in sections
+        )
         instr = (
-            f"{lang_rule} Concept: '{clean_theme}'. Style: {style_label} ({int(round(bpm))} BPM). "
+            f"{lang_rule} Title: '{title}'. Concept: '{clean_theme}'. "
+            f"Style: {style_label} ({int(round(bpm))} BPM), {voice_type} vocal. "
+            f"Use these sections in order and honor their cues:\n{section_plan}\n"
             f"Include clear [Section] headers and lyrics strictly in {canon_label}."
         )
 
         lyrics_out = ""
         voice_out = ""
         if callable(caller):
+            prepared_brief = ""
+            try:
+                prepared_brief = prepare_lyric_prompt(
+                    title=title,
+                    concept=clean_theme,
+                    style=style,
+                    style_label=style_label,
+                    bpm=int(round(bpm)),
+                    lang=lang_code,
+                    language_label=canon_label,
+                    voice_type=voice_type,
+                    section_plan=section_plan,
+                    llm_fn=caller,
+                )
+            except Exception as exc:
+                logger.warning("AI lyric brief preparation failed; using track details directly: %s", exc)
+
+            generation_instruction = instr
+            if prepared_brief:
+                generation_instruction += f"\n\nPrepared songwriting brief:\n{prepared_brief}"
+
             try:
                 res = suggest_lyrics(
                     mood=clean_theme,
@@ -267,7 +301,7 @@ class TrackCreationService:
                     style=style,
                     lang=lang_code,
                     voice_type="male" if voice_type == "instrumental" else voice_type,
-                    instruction=instr,
+                    instruction=generation_instruction,
                     llm_fn=caller,
                 )
                 lyrics_out = str(res.get("lyrics_text") or "").strip()

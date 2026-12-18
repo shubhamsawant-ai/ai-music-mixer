@@ -394,7 +394,16 @@ export const studioApi = {
       body: JSON.stringify({ filename, data_url }),
     }),
   generateThumbnail: (payload: Record<string, unknown>) =>
-    apiJson<{ filename: string; path: string; url: string; width: number; height: number }>(
+    apiJson<{
+      filename: string;
+      path: string;
+      url: string;
+      width: number;
+      height: number;
+      creative_prompt?: string;
+      prompt_model?: string | null;
+      category?: string;
+    }>(
       "/api/thumbnail/generate",
       { method: "POST", body: JSON.stringify(payload) },
     ),

@@ -136,13 +136,14 @@ export function ReleaseDeskPage({
         spec,
         version: selectedVersion,
         video_mode: spec.video_mode || "psy_vortex",
+        force_video: true,
         generate_seo: true,
       });
       await loadDetail(effectiveThreadId);
       await onRefreshAll();
       setMediaRefreshKey((k) => k + 1);
-      setLiveEvents((prev) => [...prev, `[Release Desk] Release v${selectedVersion} finalized cleanly.`]);
-      notify(`Finalized Release v${selectedVersion} (Visualizer MP4 + YouTube SEO synced)`);
+      setLiveEvents((prev) => [...prev, `[Release Desk] Track v${selectedVersion} completed and finalized.`]);
+      notify(`Track v${selectedVersion} completed (Visualizer MP4 + YouTube SEO synced)`);
     } catch (err) {
       notify(`Finalize failed: ${(err as Error).message}`);
     } finally {

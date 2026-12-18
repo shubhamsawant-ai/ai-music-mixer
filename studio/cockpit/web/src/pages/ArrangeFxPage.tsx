@@ -23,7 +23,7 @@ interface ArrangeFxPageProps {
   onDirectorCommand: (instruction: string, targetSectionId?: string | null) => Promise<void>;
   onUpdateSection: (patch: Partial<ArrangementSection> & { id: string }) => Promise<void>;
   onUpdateLayer: (layerId: string, patch: Partial<SessionLayer>) => Promise<void>;
-  onUpdateBus?: (busId: string, patch: Partial<DawBus>) => Promise<void>;
+  onUpdateBus: (busId: string, patch: Partial<DawBus>) => Promise<void>;
   onAttachFx: (payload: {
     target_id: string;
     plugin_id?: string;
@@ -121,7 +121,13 @@ export function ArrangeFxPage({
         busy={busy}
       />
 
-      <DawMixerConsole layers={session.layers} buses={session.buses || []} busy={busy} onUpdateLayer={onUpdateLayer} onUpdateBus={onUpdateBus || (async () => {})} />
+      <DawMixerConsole
+        layers={session.layers}
+        buses={session.buses || []}
+        busy={busy}
+        onUpdateLayer={onUpdateLayer}
+        onUpdateBus={onUpdateBus}
+      />
 
       <FxPillStrip
         title="Master Bus Verified FX Chain"

@@ -11,7 +11,7 @@ def register_remix_routes(*, app: FastAPI, gate_service: StudioGateService) -> N
     @app.post("/api/remix/inspect-track")
     def inspect_remix_source(req: RemixInspectRequest):
         try:
-            return gate_service.remix_service.inspect_remix_source(req.source_path, style_id=req.style)
+            return getattr(gate_service, "remix_service").inspect_remix_source(req.source_path, style_id=req.style)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:

@@ -287,6 +287,20 @@ export function App() {
     }
   }
 
+  async function handleUpdateBus(busId: string, patch: Partial<DawBus>) {
+    if (!activeSession) return;
+    setBusy(true);
+    try {
+      const updated = await sessionV2Api.updateDawBus(activeSession.session_id, busId, patch);
+      await syncSessionIntoState(updated);
+      notify(`Updated bus '${busId}' and synced session.`);
+    } catch (err) {
+      notify(`Bus update failed: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleAttachFx(payload: {
     target_id: string;
     plugin_id?: string;
@@ -588,6 +602,7 @@ export function App() {
               onDirectorCommand={handleDirectorCommand}
               onUpdateSection={handleUpdateSection}
               onUpdateLayer={handleUpdateLayer}
+              onUpdateBus={handleUpdateBus}
               onAttachFx={handleAttachFx}
               onUpdateFx={handleUpdateFx}
               onDeleteFx={handleDeleteFx}

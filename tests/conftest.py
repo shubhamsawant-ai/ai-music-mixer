@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import sys
 import wave
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from studio.configs.studio_config import MixerConfig, StudioWorkspaceConfig
+# Ensure the project package is importable when pytest is run from elsewhere.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from studio.config.studio_config import MixerConfig, StudioWorkspaceConfig
 from studio.services.fx_engine import FxEngineService
-from studio.services.music_registry import MusicRegistryService
-from studio.services.studio_gate_service import StudioGateService
+from studio.services.language_style_registry import MusicRegistryService
+from studio.services.session_gate_service import StudioGateService
 
 
 def create_test_wav(

@@ -6,9 +6,6 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from studio.constants.session_gate_constants import CALM_STYLE_HINTS, SECTION_MARKER_RE
-from studio.helpers.session_gate_helpers import (
-    build_heartfelt_lyrics_scaffold,
-)
 from studio.models.session import (
     AIPatchProposal,
     AnalysisReport,
@@ -17,6 +14,7 @@ from studio.models.session import (
     JudgeReport,
     SessionManifest,
 )
+from studio.orchestrator.ai_assistant import prepare_lyric_prompt, suggest_lyrics
 from studio.services.reference_intake_service import (
     build_three_minute_arrangement,
     contains_raw_url,
@@ -301,15 +299,70 @@ class SessionJudgingMixin:
             ]
             if len(lyric_lines) < 4 or not SECTION_MARKER_RE.search(spec.lyrics_text):
                 new_title = str(changes.get("title", {}).get("after") or spec.title)
-                new_lyrics = build_heartfelt_lyrics_scaffold(
-                    title=new_title,
-                    concept=manifest.intake.clean_concept,
-                    language_label=lang_label,
-                    style_label=style_label,
-                    sections=manifest.sections,
-                )
-                changes["lyrics_text"] = {"before": spec.lyrics_text, "after": new_lyrics}
-            reasons.append("Added expressive voice profile and beat-aligned section lyrics.")
+                if callable(self.llm_fn):
+                    section_plan = "\n".join(
+                        f"[{section.name}] {section.bars} bars"
+                        + (f", energy {section.energy:.1f}" if section.energy is not None else "")
+                        + (
+                            f", cue: {section.lyrics_cue or section.mood_note}"
+                            if section.lyrics_cue or section.mood_note
+                            else ""
+                        )
+                        for section in manifest.sections
+                    )
+                    concept = manifest.intake.clean_concept
+                    try:
+                        creative_brief = prepare_lyric_prompt(
+                            title=new_title,
+                            concept=concept,
+                            style=spec.style,
+                            style_label=style_label,
+                            bpm=int(round(spec.master_bpm)),
+                            lang=spec.language,
+                            language_label=lang_label,
+                            voice_type=spec.voice_type,
+                            section_plan=section_plan,
+                            llm_fn=self.llm_fn,
+                        )
+                        generation_instruction = (
+                            f"Write original, natural lyrics strictly based on this user concept: {concept}\n"
+                            f"Title: {new_title}. Style: {style_label}. Language: {lang_label}. "
+                            f"Tempo: {int(round(spec.master_bpm))} BPM.\n"
+                            f"Follow this section plan in order:\n{section_plan}\n"
+                            f"Prepared songwriting brief:\n{creative_brief}"
+                        )
+                        lyric_result = suggest_lyrics(
+                            mood=concept,
+                            bpm=int(round(spec.master_bpm)),
+                            style=spec.style,
+                            lang=spec.language,
+                            voice_type=spec.voice_type,
+                            instruction=generation_instruction,
+                            llm_fn=self.llm_fn,
+                        )
+                        new_lyrics = str(lyric_result.get("lyrics_text") or "").strip()
+                        if new_lyrics:
+                            changes["lyrics_text"] = {
+                                "before": spec.lyrics_text,
+                                "after": new_lyrics,
+                            }
+                        else:
+                            reasons.append("AI lyric generation returned no lyrics; existing lyrics were kept.")
+                    except Exception as exc:
+                        logger.warning(
+                            "AI lyric refinement failed for session %s: %s",
+                            manifest.session_id,
+                            exc,
+                        )
+                        reasons.append("AI lyric refinement failed; existing lyrics were kept.")
+                else:
+                    logger.warning(
+                        "AI lyric refinement skipped for session %s because no LLM is configured.",
+                        manifest.session_id,
+                    )
+                    reasons.append("AI lyric refinement was skipped because no LLM is configured.")
+            if len(spec.voice_description.strip()) < 8 or "lyrics_text" in changes:
+                reasons.append("Added an expressive voice profile and concept-driven section lyrics.")
 
         # 4. Rebalance dynamic headroom (LUFS)
         if any(c.id == "dynamic_headroom" for c in failing):

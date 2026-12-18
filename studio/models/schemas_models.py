@@ -132,6 +132,8 @@ class SyncJudgeRequest(BaseModel):
 class GenerateThumbnailRequest(BaseModel):
     filename: str = Field(..., min_length=1, max_length=160)
     title: str = Field(..., min_length=1, max_length=120)
+    concept: str = Field(default="", max_length=1500)
+    style: str = Field(default="", max_length=120)
     subtitle: str = ""
     accent_tag: str = ""
     bpm: Optional[int] = None

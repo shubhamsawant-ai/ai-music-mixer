@@ -5,8 +5,8 @@ import numpy as np
 from studio.helpers.audio_helpers import db_to_gain, ensure_stereo_samples_first, scale_db_to_linear
 from studio.helpers.duration_helpers import compute_auto_mashup_duration_sec, format_duration_label
 from studio.helpers.text_helpers import clean_slug
-from studio.orchestrator.style_utils import get_valid_styles, normalize_style
-from studio.orchestrator.version_utils import normalize_cover_filename, strip_version_suffix
+from studio.orchestrator.style_normalizer import get_valid_styles, normalize_style
+from studio.utils.track_versions import normalize_cover_filename, strip_version_suffix
 from studio.utils.prompt_builder import resolve_lyrics_and_prompt, resolve_voice_description
 
 

@@ -195,13 +195,25 @@ def register_release_routes(
         discovered = discover_versions(out_dir, base_slug)
         versions = merge_versions_list(synced.get("versions") or state.get("versions"), discovered)
 
-        target_ver = int(
-            requested_version
-            or synced.get("current_version")
-            or state.get("current_version")
-            or (versions[-1]["version"] if versions else 1)
-        )
+        if requested_version is not None:
+            try:
+                target_ver = int(requested_version)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail="Requested version must be a positive integer.") from exc
+            if target_ver < 1:
+                raise HTTPException(status_code=400, detail="Requested version must be a positive integer.")
+        else:
+            target_ver = int(
+                synced.get("current_version")
+                or state.get("current_version")
+                or (versions[-1]["version"] if versions else 1)
+            )
         selected_entry = next((v for v in versions if int(v.get("version") or 0) == target_ver), None)
+        if requested_version is not None and not selected_entry:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Version v{target_ver} was not found for track '{base_slug}'.",
+            )
         if not selected_entry and versions:
             selected_entry = versions[-1]
             target_ver = int(selected_entry["version"])
